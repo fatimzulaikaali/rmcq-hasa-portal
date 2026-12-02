@@ -24,7 +24,8 @@ import {
 } from '@/lib/pscs/types'
 import {
   BAND_COLOR, BAND_LABEL, band, BreakdownGroup, BreakdownRow, breakdownMatrix,
-  answersForResponses, compositeStats, distribution, isStandaloneComposite, itemStats,
+  answersForResponses, applyCleaning, CleaningResult, compositeStats, distribution,
+  isStandaloneComposite, itemStats,
 } from '@/lib/pscs/scoring'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Tooltip, Legend, Title)
@@ -54,6 +55,7 @@ export default function PscsPage() {
   const [positions, setPositions] = useState<PscsPosition[] | null>(null)
   const [departments, setDepartments] = useState<PscsDepartment[] | null>(null)
   const [responses, setResponses] = useState<PscsResponse[] | null>(null)
+  const [cleaning, setCleaning] = useState<CleaningResult | null>(null)
   const [answers, setAnswers] = useState<PscsAnswer[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -97,17 +99,22 @@ export default function PscsPage() {
           fetchAll<PscsAnswer>('pscs_answers'),
         ])
         if (cancelled) return
+        // Apply the data-cleaning layer once, here: drop invalid submissions and
+        // merge the *_clean demographic corrections onto the raw fields, so every
+        // tab and the Report Card below work from cleaned data automatically.
+        const cleaned = applyCleaning(r)
         setCampaigns(c)
         setQuestions(q.filter((x) => x.active))
         setComposites(comps.sort((x, y) => x.sort_order - y.sort_order))
         setPositions(p.filter((x) => x.active))
         setDepartments(d.filter((x) => x.active))
-        setResponses(r)
+        setResponses(cleaned.responses)
+        setCleaning(cleaned)
         setAnswers(a)
         if (!campaignId && c.length > 0) {
           // Default to the most recent campaign that has responses, else most recent overall
           const respByCamp = new Map<number, number>()
-          for (const row of r) respByCamp.set(row.campaign_id, (respByCamp.get(row.campaign_id) ?? 0) + 1)
+          for (const row of cleaned.responses) respByCamp.set(row.campaign_id, (respByCamp.get(row.campaign_id) ?? 0) + 1)
           const withData = c.filter((x) => (respByCamp.get(x.id) ?? 0) > 0)
           setCampaignId((withData[0] ?? c[0]).id)
         }
@@ -418,7 +425,7 @@ export default function PscsPage() {
               {tab === 'item-level' && <ItemLevelTab responses={filteredResponses} answers={filteredAnswers} questions={questions!} composites={composites!} positions={positions!} departments={departments!} language={language} />}
               {tab === 'breakdowns' && <BreakdownsTab responses={filteredResponses} answers={filteredAnswers} questions={questions!} composites={composites!} positions={positions!} departments={departments!} language={language} />}
               {tab === 'comments'   && <CommentsTab responses={filteredResponses} departments={departments!} positions={positions!} language={language} />}
-              {tab === 'reportcard' && <ReportCardTab campaign={campaign} campaigns={campaigns!} allResponses={responses!} allAnswers={answers!} questions={questions!} composites={composites!} positions={positions!} departments={departments!} language={language} />}
+              {tab === 'reportcard' && <ReportCardTab cleaning={cleaning} campaign={campaign} campaigns={campaigns!} allResponses={responses!} allAnswers={answers!} questions={questions!} composites={composites!} positions={positions!} departments={departments!} language={language} />}
             </>
           )}
         </div>
@@ -1463,8 +1470,9 @@ type ReportScope =
   | { kind: 'subunit';     code: string }
 
 function ReportCardTab({
-  campaign, campaigns, allResponses, allAnswers, questions, composites, positions, departments, language,
+  campaign, campaigns, allResponses, allAnswers, questions, composites, positions, departments, language, cleaning,
 }: {
+  cleaning: CleaningResult | null
   campaign: PscsCampaign | null
   campaigns: PscsCampaign[]
   allResponses: PscsResponse[]
@@ -1616,6 +1624,7 @@ function ReportCardTab({
         {generated && (
           <PscsReport
             scope={generated}
+            cleaning={cleaning}
             campaign={campaign}
             campaigns={campaigns}
             allResponses={allResponses}
@@ -1664,9 +1673,10 @@ function scopeResponses(scope: ReportScope, all: PscsResponse[], departments: Ps
 /* ======================== REPORT (multi-page) ======================== */
 
 function PscsReport({
-  scope, campaign, campaigns, allResponses, allAnswers, questions, composites, positions, departments, language,
+  scope, campaign, campaigns, allResponses, allAnswers, questions, composites, positions, departments, language, cleaning,
 }: {
   scope: ReportScope
+  cleaning: CleaningResult | null
   campaign: PscsCampaign | null
   campaigns: PscsCampaign[]
   allResponses: PscsResponse[]
@@ -1716,6 +1726,7 @@ function PscsReport({
       <ReportCover
         scopeName={scopeNameStr}
         kindLabel={kindLabel}
+        cleaning={cleaning}
         campaign={campaign}
         reportDate={reportDate}
         scoped={scoped}
@@ -1790,12 +1801,13 @@ function PscsReport({
 /* ----- Page: Cover ----- */
 
 function ReportCover({
-  scopeName, kindLabel, campaign, reportDate, scoped, scopedAnswers, questions, composites, language,
+  scopeName, kindLabel, campaign, reportDate, scoped, scopedAnswers, questions, composites, language, cleaning,
 }: {
   scopeName: string
   kindLabel: string
   campaign: PscsCampaign | null
   reportDate: string
+  cleaning: CleaningResult | null
   scoped: PscsResponse[]
   scopedAnswers: PscsAnswer[]
   questions: PscsQuestion[]
@@ -1842,6 +1854,23 @@ function ReportCover({
           {language === 'en' ? 'Generated' : 'Dihasilkan'}: {reportDate}
         </div>
       </div>
+
+      {/* Data-quality disclosure — keeps the response base defensible. */}
+      {cleaning && (cleaning.excludedAll > 0 || cleaning.excludedFromBreakdown > 0 || cleaning.qualityFlagged > 0) && (
+        <div className="rc-cover-note">
+          {language === 'en'
+            ? `Data note: ${cleaning.received} responses were received; ${cleaning.analysed} are included in the analysis.`
+              + (cleaning.excludedAll > 0 ? ` ${cleaning.excludedAll} blank submission(s) were excluded.` : '')
+              + (cleaning.excludedFromBreakdown > 0 ? ` ${cleaning.excludedFromBreakdown} response(s) with an unverifiable department are included in all scores but excluded from department breakdowns.` : '')
+              + (cleaning.qualityFlagged > 0 ? ` ${cleaning.qualityFlagged} response(s) showed a uniform answer pattern and were retained.` : '')
+              + ' Raw responses were not modified; demographic corrections are recorded separately with an audit trail.'
+            : `Nota data: ${cleaning.received} maklum balas diterima; ${cleaning.analysed} dimasukkan dalam analisis.`
+              + (cleaning.excludedAll > 0 ? ` ${cleaning.excludedAll} borang kosong dikecualikan.` : '')
+              + (cleaning.excludedFromBreakdown > 0 ? ` ${cleaning.excludedFromBreakdown} maklum balas yang jabatannya tidak dapat disahkan dikira dalam semua skor tetapi dikecualikan daripada pecahan jabatan.` : '')
+              + (cleaning.qualityFlagged > 0 ? ` ${cleaning.qualityFlagged} maklum balas menunjukkan corak jawapan seragam dan dikekalkan.` : '')
+              + ' Data mentah tidak diubah; pembetulan demografi direkod berasingan dengan jejak audit.'}
+        </div>
+      )}
 
       <div className="rc-cover-tiles">
         <div className="rc-cover-tile">

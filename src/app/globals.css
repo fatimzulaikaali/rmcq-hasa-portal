@@ -223,6 +223,9 @@ body{counter-reset:rcpage;}
 .rc-cover-kind{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:var(--blue);}
 .rc-cover-scope{font-size:22px;font-weight:700;color:var(--text);margin:3px 0 6px;line-height:1.2;}
 .rc-cover-meta{font-size:10px;color:var(--muted);line-height:1.6;}
+/* Data-quality disclosure on the report card cover */
+.rc-cover-note{margin:10px 0 0;padding:8px 10px;border-left:3px solid var(--line);
+  background:#F7FAFC;font-size:8.5px;line-height:1.55;color:var(--muted);border-radius:0 3px 3px 0;}
 .rc-cover-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;}
 .rc-cover-tile{border:1px solid var(--border);border-radius:6px;padding:9px 11px;background:#fafaf7;}
 .rc-cover-tile .l{font-size:8.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em;}

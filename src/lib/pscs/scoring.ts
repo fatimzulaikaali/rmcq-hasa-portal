@@ -25,7 +25,63 @@
  * 0 (and any null / missing) is always excluded from numerator and denominator.
  */
 
-import { PscsAnswer, PscsComposite, PscsQuestion, ScaleType, Wording } from './types'
+import { PscsAnswer, PscsComposite, PscsQuestion, PscsResponse, ScaleType, Wording } from './types'
+
+/* ---------- data-cleaning layer ----------
+ *
+ * Demographic corrections are stored in *_clean columns; raw survey answers
+ * are never modified. This merges them onto the raw fields ONCE at load time
+ * so every tab and the Report Card read cleaned values without each call site
+ * having to remember a coalesce.
+ *
+ *   excluded_all       — invalid submission (e.g. blank form). Dropped entirely.
+ *   excluded_breakdown — department could not be verified. Kept in all score
+ *                        and position analysis, but department/sub-unit are
+ *                        cleared so the response cannot appear in any
+ *                        department breakdown.
+ *
+ * Returns the usable responses plus counts for the methodology note.
+ */
+export interface CleaningResult {
+  responses: PscsResponse[]
+  received: number            // rows in the database for this campaign
+  analysed: number            // responses.length — the score base
+  excludedAll: number
+  excludedFromBreakdown: number
+  qualityFlagged: number
+}
+
+export function applyCleaning(rows: PscsResponse[]): CleaningResult {
+  const received = rows.length
+  let excludedAll = 0
+  let excludedFromBreakdown = 0
+  let qualityFlagged = 0
+
+  const responses: PscsResponse[] = []
+  for (const r of rows) {
+    if (r.review_status === 'excluded_all') { excludedAll++; continue }
+    if (r.quality_flag) qualityFlagged++
+
+    const outOfBreakdown = r.review_status === 'excluded_breakdown'
+    if (outOfBreakdown) excludedFromBreakdown++
+
+    responses.push({
+      ...r,
+      position_id: r.position_id_clean ?? r.position_id,
+      department_code: outOfBreakdown ? null : (r.department_code_clean ?? r.department_code),
+      sub_department_code: outOfBreakdown ? null : (r.sub_department_code_clean ?? r.sub_department_code),
+    })
+  }
+
+  return {
+    responses,
+    received,
+    analysed: responses.length,
+    excludedAll,
+    excludedFromBreakdown,
+    qualityFlagged,
+  }
+}
 
 /* ---------- composite display rules ---------- */
 /*

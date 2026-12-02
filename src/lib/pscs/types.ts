@@ -68,6 +68,16 @@ export interface PscsResponse {
   position_other: string | null
   department_code: string | null
   sub_department_code: string | null
+  /* ---- data-cleaning layer (see applyCleaning in pscs/scoring) -------------
+   * Raw answers are never modified. Corrections live in the *_clean columns
+   * and are merged onto the raw fields once, at load time, so every tab and
+   * the Report Card read cleaned values automatically.                      */
+  position_id_clean: number | null
+  department_code_clean: string | null
+  sub_department_code_clean: string | null
+  review_status: 'mapped' | 'pending' | 'excluded_breakdown' | 'excluded_all' | null
+  review_note: string | null
+  quality_flag: string | null
   tenure_hospital: '<1y' | '1-5y' | '6-10y' | '11+y' | null
   tenure_unit: '<1y' | '1-5y' | '6-10y' | '11+y' | null
   hours_per_week: '<30' | '30-45' | '>45' | null
