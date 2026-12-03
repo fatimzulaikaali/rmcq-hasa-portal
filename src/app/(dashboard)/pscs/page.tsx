@@ -1552,7 +1552,7 @@ function ReportCardTab({
       try { return Array.from(s.cssRules).map((r) => r.cssText).join('\n') }
       catch { return '' }
     }).join('\n')
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>PSCS Report Card</title><style>${css}\n@page{size:A4 portrait;margin:0}@page landscape{size:A4 landscape;margin:0}.rc-page{page:auto}.rc-page.rc-landscape{page:landscape}body{margin:0;padding:0;background:#fff;}</style></head><body>${pageHtml}<script>window.onload=()=>window.print()</script></body></html>`
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>PSCS Report Card</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap"><style>${css}\n@page{size:A4 portrait;margin:0}@page landscape{size:A4 landscape;margin:0}.rc-page{page:auto}.rc-page.rc-landscape{page:landscape}body{margin:0;padding:0;background:#fff;}</style></head><body class="${document.body.className}">${pageHtml}<script>window.onload=function(){var ps=document.querySelectorAll('.rc-page');for(var i=0;i<ps.length;i++){var el=ps[i].querySelector('.rc-foot-pageno');if(el){el.textContent='Page '+(i+1)+' of '+ps.length;el.classList.add('stamped');}}var f=(document.fonts&&document.fonts.ready)?document.fonts.ready:Promise.resolve();f.then(function(){setTimeout(function(){window.print()},200)})}</script></body></html>`
     const w = window.open('', '_blank')
     if (!w) return
     w.document.open(); w.document.write(html); w.document.close()
