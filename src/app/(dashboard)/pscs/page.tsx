@@ -3406,10 +3406,6 @@ function ReportTrend({
                 <td className="left">{language === 'en' ? 'Response rate' : 'Kadar maklum balas'}</td>
                 {rows.map((r) => <td key={r.year}>{r.responseRate === null ? '—' : `${Math.round(r.responseRate * 100)}%`}</td>)}
               </tr>
-              <tr>
-                <td className="left"><b>{language === 'en' ? 'Composite Measure Average' : 'Purata Ukuran Komposit'}</b></td>
-                {yearCols((r) => r.compositeAverage)}
-              </tr>
             </tbody>
           </table>
         </div>
@@ -3437,7 +3433,34 @@ function ReportTrend({
         </div>
 
         <div className="rc-section">
-          <div className="rc-st">{language === 'en' ? '3 · Events Reported and Patient Safety Rating' : '3 · Pelaporan Insiden dan Penarafan Keselamatan'}</div>
+          <div className="rc-st">{language === 'en' ? '3 · Composite Measure Average' : '3 · Purata Ukuran Komposit'}</div>
+          <table className="trend-tbl">
+            <thead>
+              <tr>
+                <th className="left">{language === 'en' ? 'Measure' : 'Ukuran'}</th>
+                {rows.map((r) => <th key={r.year}>{r.label}</th>)}
+                <th>{language === 'en' ? 'Change' : 'Ubah'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="left">
+                  <b>{language === 'en' ? 'Composite Measure Average' : 'Purata Ukuran Komposit'}</b>
+                  <div className="trend-sub">
+                    {language === 'en'
+                      ? 'Mean of the composite scores; unscored composites excluded (AHRQ rule)'
+                      : 'Purata skor komposit; komposit tanpa skor dikecualikan (peraturan AHRQ)'}
+                  </div>
+                </td>
+                {yearCols((r) => r.compositeAverage)}
+                <td>{deltaCell(last.compositeAverage, prev.compositeAverage)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div className="rc-section">
+          <div className="rc-st">{language === 'en' ? '4 · Events Reported and Patient Safety Rating' : '4 · Pelaporan Insiden dan Penarafan Keselamatan'}</div>
           <table className="trend-tbl">
             <thead>
               <tr>
@@ -3467,7 +3490,7 @@ function ReportTrend({
 
       <div className="rc-page">
         <div className="rc-h">
-          <div className="t1">{language === 'en' ? 'Comparison With Previous Years — Survey Items' : 'Perbandingan Dengan Tahun Sebelum — Item'}</div>
+          <div className="t1">{language === 'en' ? '5 · Comparison With Previous Years — Survey Items' : '5 · Perbandingan Dengan Tahun Sebelum — Item'}</div>
           <div className="t2">{language === 'en' ? '% positive by item · “–” marks a negatively worded item' : '% positif mengikut item · “–” menandakan item songsang'}</div>
         </div>
         <table className="trend-tbl">
@@ -3612,27 +3635,6 @@ function TrendTab({
             </div>
           ))}
         </div>
-        <div className="trend-avg">
-          <div className="trend-avg-l">
-            {language === 'en' ? 'Composite Measure Average' : 'Purata Ukuran Komposit'}
-          </div>
-          <div className="trend-avg-vals">
-            {rows.map((r) => (
-              <div className={`trend-avg-v${r.fromPortal ? ' live' : ''}`} key={r.year}>
-                <span className="y">{r.label}</span>
-                <span
-                  className="p"
-                  style={{ color: r.compositeAverage === null ? 'var(--muted)' : BAND_COLOR[band(r.compositeAverage)] }}
-                >
-                  {fmtPct(r.compositeAverage)}
-                </span>
-              </div>
-            ))}
-            <div className="trend-avg-d">
-              {deltaCell(last.compositeAverage, prev ? prev.compositeAverage : null)}
-            </div>
-          </div>
-        </div>
       </Panel>
 
       {/* 2 — Composites */}
@@ -3666,8 +3668,41 @@ function TrendTab({
         </div>
       </Panel>
 
-      {/* 3 — Item level */}
-      <Panel title={language === 'en' ? '3 · Survey Items (% positive)' : '3 · Item Soal Selidik (% positif)'}>
+      {/* 3 — Composite measure average */}
+      <Panel title={language === 'en' ? '3 · Composite Measure Average' : '3 · Purata Ukuran Komposit'}>
+        <div className="trend-tiles">
+          {rows.map((r) => (
+            <div className={`trend-tile${r.fromPortal ? ' live' : ''}`} key={r.year}>
+              <div className="l">{r.label}</div>
+              <div
+                className="v"
+                style={{ color: r.compositeAverage === null ? 'var(--muted)' : BAND_COLOR[band(r.compositeAverage)] }}
+              >
+                {fmtPct(r.compositeAverage)}
+              </div>
+              <div className="s">
+                {r.fromPortal
+                  ? (language === 'en' ? 'from portal' : 'daripada portal')
+                  : (language === 'en' ? 'published' : 'diterbitkan')}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="trend-avg-foot">
+          <span>
+            {language === 'en'
+              ? 'Mean of the composite scores. Composites without a score are excluded rather than counted as zero (AHRQ rule).'
+              : 'Purata skor komposit. Komposit tanpa skor dikecualikan, bukan dikira sebagai sifar (peraturan AHRQ).'}
+          </span>
+          <span className="d">
+            {language === 'en' ? 'Change vs ' : 'Perubahan vs '}{prev ? prev.label : '—'}:{' '}
+            {deltaCell(last.compositeAverage, prev ? prev.compositeAverage : null)}
+          </span>
+        </div>
+      </Panel>
+
+      {/* 4 — Item level */}
+      <Panel title={language === 'en' ? '4 · Survey Items (% positive)' : '4 · Item Soal Selidik (% positif)'}>
         <div className="tbl-wrap">
           <table className="trend-tbl">
             <thead>
@@ -3710,10 +3745,10 @@ function TrendTab({
         </div>
       </Panel>
 
-      {/* 4 — Events reported + patient safety rating */}
+      {/* 5 — Events reported + patient safety rating */}
       <Panel title={language === 'en'
-        ? '4 · Events Reported and Patient Safety Rating'
-        : '4 · Pelaporan Insiden dan Penarafan Keselamatan Pesakit'}>
+        ? '5 · Events Reported and Patient Safety Rating'
+        : '5 · Pelaporan Insiden dan Penarafan Keselamatan Pesakit'}>
         <div className="tbl-wrap">
           <table className="trend-tbl">
             <thead>
