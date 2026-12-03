@@ -24,14 +24,17 @@ import {
 } from '@/lib/pscs/types'
 import {
   BAND_COLOR, BAND_LABEL, band, BreakdownGroup, BreakdownRow, breakdownMatrix,
-  answersForResponses, applyCleaning, CleaningResult, compositeStats, distribution,
-  isStandaloneComposite, itemStats,
+  answersForResponses, applyCleaning, buildTrend, CleaningResult, compositeStats, distribution,
+  isStandaloneComposite, itemStats, TrendYear,
 } from '@/lib/pscs/scoring'
+import {
+  PSCS_HISTORY, HISTORY_COMPOSITE_ORDER, HISTORY_CAVEAT_EN, HISTORY_CAVEAT_MS,
+} from '@/lib/pscs/history'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Tooltip, Legend, Title)
 
 /* ======================== TABS ======================== */
-type TabId = 'overview' | 'composites' | 'item-level' | 'breakdowns' | 'comments' | 'reportcard'
+type TabId = 'overview' | 'composites' | 'item-level' | 'breakdowns' | 'trend' | 'comments' | 'reportcard'
 
 const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: 'overview',   label: 'Overview',   icon: '📊' },
@@ -39,6 +42,7 @@ const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: 'item-level', label: 'Item-Level', icon: '📋' },
   { id: 'breakdowns', label: 'Breakdowns', icon: '🧭' },
   { id: 'comments',   label: 'Comments',   icon: '💬' },
+  { id: 'trend', label: 'Year Comparison', icon: '📈' },
   { id: 'reportcard', label: 'Report Card', icon: '📄' },
 ]
 
@@ -425,6 +429,7 @@ export default function PscsPage() {
               {tab === 'item-level' && <ItemLevelTab responses={filteredResponses} answers={filteredAnswers} questions={questions!} composites={composites!} positions={positions!} departments={departments!} language={language} />}
               {tab === 'breakdowns' && <BreakdownsTab responses={filteredResponses} answers={filteredAnswers} questions={questions!} composites={composites!} positions={positions!} departments={departments!} language={language} />}
               {tab === 'comments'   && <CommentsTab responses={filteredResponses} departments={departments!} positions={positions!} language={language} />}
+              {tab === 'trend' && <TrendTab campaigns={campaigns!} responses={responses!} answers={answers!} questions={questions!} composites={composites!} language={language} />}
               {tab === 'reportcard' && <ReportCardTab cleaning={cleaning} campaign={campaign} campaigns={campaigns!} allResponses={responses!} allAnswers={answers!} questions={questions!} composites={composites!} positions={positions!} departments={departments!} language={language} />}
             </>
           )}
@@ -1793,6 +1798,16 @@ function PscsReport({
         departments={departments}
         language={language}
       />
+      {scope.kind === 'all' && (
+        <ReportTrend
+          campaigns={campaigns}
+          allResponses={allResponses}
+          allAnswers={allAnswers}
+          questions={questions}
+          composites={composites}
+          language={language}
+        />
+      )}
       <ReportMethodology language={language} />
     </ReportCampaignContext.Provider>
   )
@@ -3322,6 +3337,170 @@ function ReportMethodology({ language }: { language: 'en' | 'ms' }) {
   )
 }
 
+
+/* ----- Report Card: year-on-year comparison pages -----
+ * Hospital-wide only: the pre-portal years were published at hospital level,
+ * so a department- or position-scoped trend cannot be derived from them.
+ */
+function ReportTrend({
+  campaigns, allResponses, allAnswers, questions, composites, language,
+}: {
+  campaigns: PscsCampaign[]
+  allResponses: PscsResponse[]
+  allAnswers: PscsAnswer[]
+  questions: PscsQuestion[]
+  composites: PscsComposite[]
+  language: 'en' | 'ms'
+}) {
+  const rows = useMemo(
+    () => buildTrend(PSCS_HISTORY, campaigns, allResponses, allAnswers, questions, composites),
+    [campaigns, allResponses, allAnswers, questions, composites],
+  )
+  if (rows.length < 2) return null
+  const last = rows[rows.length - 1]
+  const prev = rows[rows.length - 2]
+
+  const compRows = HISTORY_COMPOSITE_ORDER
+    .map((code) => ({ code, co: composites.find((c) => c.code === code) }))
+    .filter((x) => x.co)
+    .sort((a, b) => (last.composites[b.code] ?? -1) - (last.composites[a.code] ?? -1))
+
+  const groups = composites
+    .filter((c) => !isStandaloneComposite(c))
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((c) => ({
+      composite: c,
+      items: questions.filter((q) => q.active && q.composite_code === c.code)
+        .sort((a, b) => a.sort_order - b.sort_order),
+    }))
+    .filter((g) => g.items.length > 0)
+
+  const yearCols = (pick: (r: TrendYear) => number | null) =>
+    rows.map((r) => {
+      const v = pick(r)
+      return (
+        <td key={r.year} style={{ color: v === null ? 'var(--muted)' : BAND_COLOR[band(v)], fontWeight: r.fromPortal ? 700 : 500 }}>
+          {v === null ? '—' : `${Math.round(v)}%`}
+        </td>
+      )
+    })
+
+  return (
+    <>
+      <div className="rc-page">
+        <div className="rc-h">
+          <div className="t1">{language === 'en' ? 'Comparison With Previous Years' : 'Perbandingan Dengan Tahun Sebelum'}</div>
+          <div className="t2">{language === 'en' ? 'Hospital-wide · all years used SOPS Hospital Survey 2.0' : 'Seluruh hospital · semua tahun menggunakan SOPS Hospital Survey 2.0'}</div>
+        </div>
+
+        <div className="rc-section">
+          <div className="rc-st">{language === 'en' ? '1 · Number of Respondents' : '1 · Jumlah Responden'}</div>
+          <table className="trend-tbl">
+            <thead><tr><th className="left">{language === 'en' ? 'Survey year' : 'Tahun'}</th>{rows.map((r) => <th key={r.year}>{r.label}</th>)}</tr></thead>
+            <tbody>
+              <tr>
+                <td className="left">{language === 'en' ? 'Completed responses' : 'Maklum balas lengkap'}</td>
+                {rows.map((r) => <td key={r.year} style={{ fontWeight: r.fromPortal ? 700 : 500 }}>{r.respondents.toLocaleString()}</td>)}
+              </tr>
+              <tr>
+                <td className="left">{language === 'en' ? 'Response rate' : 'Kadar maklum balas'}</td>
+                {rows.map((r) => <td key={r.year}>{r.responseRate === null ? '—' : `${Math.round(r.responseRate * 100)}%`}</td>)}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div className="rc-section">
+          <div className="rc-st">{language === 'en' ? '2 · Composite Measures (% positive)' : '2 · Ukuran Komposit (% positif)'}</div>
+          <table className="trend-tbl">
+            <thead>
+              <tr>
+                <th className="left">{language === 'en' ? 'Composite' : 'Komposit'}</th>
+                {rows.map((r) => <th key={r.year}>{r.label}</th>)}
+                <th>{language === 'en' ? 'Change' : 'Ubah'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {compRows.map(({ code, co }) => (
+                <tr key={code}>
+                  <td className="left">{language === 'en' ? co!.name_en : co!.name_ms}</td>
+                  {yearCols((r) => r.composites[code] ?? null)}
+                  <td>{deltaCell(last.composites[code] ?? null, prev.composites[code] ?? null)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="rc-section">
+          <div className="rc-st">{language === 'en' ? '3 · Events Reported and Patient Safety Rating' : '3 · Pelaporan Insiden dan Penarafan Keselamatan'}</div>
+          <table className="trend-tbl">
+            <thead>
+              <tr>
+                <th className="left">{language === 'en' ? 'Measure' : 'Ukuran'}</th>
+                {rows.map((r) => <th key={r.year}>{r.label}</th>)}
+                <th>{language === 'en' ? 'Change' : 'Ubah'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="left">{language === 'en' ? 'Reported ≥1 patient safety event (past 12 months)' : 'Melapor ≥1 insiden (12 bulan lalu)'}</td>
+                {yearCols((r) => r.eventsReportedPositive)}
+                <td>{deltaCell(last.eventsReportedPositive, prev.eventsReportedPositive)}</td>
+              </tr>
+              <tr>
+                <td className="left">{language === 'en' ? 'Rated unit Excellent / Very Good' : 'Menaraf unit Cemerlang / Sangat Baik'}</td>
+                {yearCols((r) => r.safetyRatingPositive)}
+                <td>{deltaCell(last.safetyRatingPositive, prev.safetyRatingPositive)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div className="rc-cover-note">{language === 'en' ? HISTORY_CAVEAT_EN : HISTORY_CAVEAT_MS}</div>
+        <ReportFooter language={language} />
+      </div>
+
+      <div className="rc-page">
+        <div className="rc-h">
+          <div className="t1">{language === 'en' ? 'Comparison With Previous Years — Survey Items' : 'Perbandingan Dengan Tahun Sebelum — Item'}</div>
+          <div className="t2">{language === 'en' ? '% positive by item · “–” marks a negatively worded item' : '% positif mengikut item · “–” menandakan item songsang'}</div>
+        </div>
+        <table className="trend-tbl">
+          <thead>
+            <tr>
+              <th className="left">{language === 'en' ? 'Item' : 'Item'}</th>
+              {rows.map((r) => <th key={r.year}>{r.label}</th>)}
+              <th>{language === 'en' ? 'Change' : 'Ubah'}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((g) => (
+              <React.Fragment key={g.composite.code}>
+                <tr className="trend-grp">
+                  <td className="left" colSpan={rows.length + 2}>{language === 'en' ? g.composite.name_en : g.composite.name_ms}</td>
+                </tr>
+                {g.items.map((q) => (
+                  <tr key={q.id}>
+                    <td className="left">
+                      <span className="rc-item-id">{q.id}</span>
+                      <span>{language === 'en' ? q.text_en : q.text_ms}</span>
+                      {q.wording === '-' && <span className="trend-rev"> –</span>}
+                    </td>
+                    {yearCols((r) => r.items[q.id] ?? null)}
+                    <td>{deltaCell(last.items[q.id] ?? null, prev.items[q.id] ?? null)}</td>
+                  </tr>
+                ))}
+              </React.Fragment>
+            ))}
+          </tbody>
+        </table>
+        <ReportFooter language={language} />
+      </div>
+    </>
+  )
+}
+
 /* ----- Shared report footer -----
  *
  * The survey name (which already carries the campaign year, e.g. "Patient
@@ -3348,6 +3527,209 @@ function ReportFooter({ language }: { language: 'en' | 'ms' }) {
       </span>
       <span className="rc-foot-pageno" aria-hidden="true" />
     </div>
+  )
+}
+
+
+/* ======================== YEAR COMPARISON TAB ========================
+ *
+ * Four comparisons Fatim asked for: respondents, composite (main domain),
+ * item level, and events reported + patient safety rating. Pre-portal years
+ * come from lib/pscs/history (published reports); 2026 onward is live.
+ */
+
+function deltaCell(cur: number | null, prev: number | null) {
+  if (cur === null || prev === null) return <span style={{ color: 'var(--muted)' }}>—</span>
+  const d = Math.round(cur) - Math.round(prev)
+  if (d === 0) return <span style={{ color: 'var(--muted)' }}>→ 0</span>
+  const up = d > 0
+  return (
+    <span style={{ color: up ? 'var(--green)' : 'var(--red)', fontWeight: 700 }}>
+      {up ? '▲' : '▼'} {up ? '+' : ''}{d}
+    </span>
+  )
+}
+
+const fmtPct = (v: number | null) =>
+  v === null ? <span style={{ color: 'var(--muted)' }}>—</span> : `${Math.round(v)}%`
+
+function TrendTab({
+  campaigns, responses, answers, questions, composites, language,
+}: {
+  campaigns: PscsCampaign[]
+  responses: PscsResponse[]
+  answers: PscsAnswer[]
+  questions: PscsQuestion[]
+  composites: PscsComposite[]
+  language: 'en' | 'ms'
+}) {
+  const rows = useMemo(
+    () => buildTrend(PSCS_HISTORY, campaigns, responses, answers, questions, composites),
+    [campaigns, responses, answers, questions, composites],
+  )
+  const last = rows[rows.length - 1]
+  const prev = rows.length > 1 ? rows[rows.length - 2] : null
+
+  if (rows.length === 0) {
+    return <div className="rc-callout-empty">{language === 'en' ? 'No survey years to compare yet.' : 'Belum ada tahun untuk dibandingkan.'}</div>
+  }
+
+  const compRows = HISTORY_COMPOSITE_ORDER
+    .map((code) => ({ code, co: composites.find((c) => c.code === code) }))
+    .filter((x) => x.co)
+    .sort((a, b) => (last.composites[b.code] ?? -1) - (last.composites[a.code] ?? -1))
+
+  const itemRows = composites
+    .filter((c) => !isStandaloneComposite(c))
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((c) => ({
+      composite: c,
+      items: questions.filter((q) => q.active && q.composite_code === c.code)
+        .sort((a, b) => a.sort_order - b.sort_order),
+    }))
+    .filter((g) => g.items.length > 0)
+
+  return (
+    <>
+      <div className="trend-note">{language === 'en' ? HISTORY_CAVEAT_EN : HISTORY_CAVEAT_MS}</div>
+
+      {/* 1 — Respondents */}
+      <Panel title={language === 'en' ? '1 · Number of Respondents' : '1 · Jumlah Responden'}>
+        <div className="trend-tiles">
+          {rows.map((r) => (
+            <div className={`trend-tile${r.fromPortal ? ' live' : ''}`} key={r.year}>
+              <div className="l">{r.label}</div>
+              <div className="v">{r.respondents.toLocaleString()}</div>
+              <div className="s">
+                {r.responseRate !== null
+                  ? `${Math.round(r.responseRate * 100)}% ${language === 'en' ? 'response rate' : 'kadar maklum balas'}`
+                  : (r.fromPortal ? (language === 'en' ? 'from portal' : 'daripada portal') : ' ')}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Panel>
+
+      {/* 2 — Composites */}
+      <Panel title={language === 'en' ? '2 · Composite Measures (% positive)' : '2 · Ukuran Komposit (% positif)'}>
+        <div className="tbl-wrap">
+          <table className="trend-tbl">
+            <thead>
+              <tr>
+                <th className="left">{language === 'en' ? 'Composite' : 'Komposit'}</th>
+                {rows.map((r) => <th key={r.year}>{r.label}</th>)}
+                <th>{language === 'en' ? 'Change' : 'Perubahan'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {compRows.map(({ code, co }) => (
+                <tr key={code}>
+                  <td className="left">{language === 'en' ? co!.name_en : co!.name_ms}</td>
+                  {rows.map((r) => {
+                    const v = r.composites[code] ?? null
+                    return (
+                      <td key={r.year} style={{ color: v === null ? 'var(--muted)' : BAND_COLOR[band(v)], fontWeight: r.fromPortal ? 700 : 500 }}>
+                        {fmtPct(v)}
+                      </td>
+                    )
+                  })}
+                  <td>{deltaCell(last.composites[code] ?? null, prev ? prev.composites[code] ?? null : null)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      {/* 3 — Item level */}
+      <Panel title={language === 'en' ? '3 · Survey Items (% positive)' : '3 · Item Soal Selidik (% positif)'}>
+        <div className="tbl-wrap">
+          <table className="trend-tbl">
+            <thead>
+              <tr>
+                <th className="left">{language === 'en' ? 'Item' : 'Item'}</th>
+                {rows.map((r) => <th key={r.year}>{r.label}</th>)}
+                <th>{language === 'en' ? 'Change' : 'Perubahan'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {itemRows.map((g) => (
+                <React.Fragment key={g.composite.code}>
+                  <tr className="trend-grp">
+                    <td className="left" colSpan={rows.length + 2}>
+                      {language === 'en' ? g.composite.name_en : g.composite.name_ms}
+                    </td>
+                  </tr>
+                  {g.items.map((q) => (
+                    <tr key={q.id}>
+                      <td className="left">
+                        <span className="rc-item-id">{q.id}</span>
+                        <span>{language === 'en' ? q.text_en : q.text_ms}</span>
+                        {q.wording === '-' && <span className="trend-rev" title="negatively worded"> –</span>}
+                      </td>
+                      {rows.map((r) => {
+                        const v = r.items[q.id] ?? null
+                        return (
+                          <td key={r.year} style={{ color: v === null ? 'var(--muted)' : BAND_COLOR[band(v)], fontWeight: r.fromPortal ? 700 : 500 }}>
+                            {fmtPct(v)}
+                          </td>
+                        )
+                      })}
+                      <td>{deltaCell(last.items[q.id] ?? null, prev ? prev.items[q.id] ?? null : null)}</td>
+                    </tr>
+                  ))}
+                </React.Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      {/* 4 — Events reported + patient safety rating */}
+      <Panel title={language === 'en'
+        ? '4 · Events Reported and Patient Safety Rating'
+        : '4 · Pelaporan Insiden dan Penarafan Keselamatan Pesakit'}>
+        <div className="tbl-wrap">
+          <table className="trend-tbl">
+            <thead>
+              <tr>
+                <th className="left">{language === 'en' ? 'Measure' : 'Ukuran'}</th>
+                {rows.map((r) => <th key={r.year}>{r.label}</th>)}
+                <th>{language === 'en' ? 'Change' : 'Perubahan'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="left">
+                  {language === 'en'
+                    ? 'Reported at least one patient safety event (past 12 months)'
+                    : 'Melaporkan sekurang-kurangnya satu insiden (12 bulan lalu)'}
+                </td>
+                {rows.map((r) => (
+                  <td key={r.year} style={{ color: r.eventsReportedPositive === null ? 'var(--muted)' : BAND_COLOR[band(r.eventsReportedPositive)], fontWeight: r.fromPortal ? 700 : 500 }}>
+                    {fmtPct(r.eventsReportedPositive)}
+                  </td>
+                ))}
+                <td>{deltaCell(last.eventsReportedPositive, prev ? prev.eventsReportedPositive : null)}</td>
+              </tr>
+              <tr>
+                <td className="left">
+                  {language === 'en'
+                    ? 'Rated their unit Excellent or Very Good on patient safety'
+                    : 'Menarafkan unit mereka Cemerlang atau Sangat Baik'}
+                </td>
+                {rows.map((r) => (
+                  <td key={r.year} style={{ color: r.safetyRatingPositive === null ? 'var(--muted)' : BAND_COLOR[band(r.safetyRatingPositive)], fontWeight: r.fromPortal ? 700 : 500 }}>
+                    {fmtPct(r.safetyRatingPositive)}
+                  </td>
+                ))}
+                <td>{deltaCell(last.safetyRatingPositive, prev ? prev.safetyRatingPositive : null)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+    </>
   )
 }
 

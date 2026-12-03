@@ -370,3 +370,102 @@ export function breakdownMatrix<T extends { id: string }>(
     }
   })
 }
+
+/* ===================== YEAR-ON-YEAR TREND =====================
+ *
+ * Builds one row per survey year by stitching the published pre-portal
+ * results (lib/pscs/history) onto the campaigns held in the database. Any
+ * future campaign joins the series automatically — nothing to edit by hand.
+ */
+
+export interface TrendYear {
+  year: number
+  label: string
+  /** true for years read live from the database rather than published reports */
+  fromPortal: boolean
+  respondents: number
+  responseRate: number | null
+  composites: Record<string, number | null>
+  items: Record<string, number | null>
+  eventsReportedPositive: number | null
+  safetyRatingPositive: number | null
+}
+
+/** % positive for one question id over the supplied answers (0/NA excluded). */
+function itemPositivePct(q: PscsQuestion, answers: PscsAnswer[]): number | null {
+  let pos = 0, tot = 0
+  for (const a of answers) {
+    if (a.question_id !== q.id) continue
+    if (a.value < 1 || a.value > 5) continue        // 0 / NA / DK excluded
+    tot++
+    if (q.scale_type === 'EventCount') { if (a.value >= 2) pos++ ; continue }
+    if (q.scale_type === 'Rating')     { if (a.value >= 4) pos++ ; continue }
+    if (q.wording === '-') { if (a.value <= 2) pos++ } else if (a.value >= 4) pos++
+  }
+  return tot === 0 ? null : (pos / tot) * 100
+}
+
+export function buildTrend(
+  history: {
+    year: number; label: string; respondents: number; responseRate: number | null
+    composites: Record<string, number>; items: Record<string, number>
+    eventsReportedPositive: number; safetyRatingPositive: number
+  }[],
+  campaigns: { id: number; code: string; open_date: string }[],
+  responses: PscsResponse[],
+  answers: PscsAnswer[],
+  questions: PscsQuestion[],
+  composites: PscsComposite[],
+): TrendYear[] {
+  const rows: TrendYear[] = history.map((h) => ({
+    year: h.year, label: h.label, fromPortal: false,
+    respondents: h.respondents, responseRate: h.responseRate,
+    composites: { ...h.composites }, items: { ...h.items },
+    eventsReportedPositive: h.eventsReportedPositive,
+    safetyRatingPositive: h.safetyRatingPositive,
+  }))
+
+  for (const c of campaigns) {
+    // Only real survey years — a campaign code must be a 4-digit year.
+    if (!/^\d{4}$/.test(c.code)) continue
+    const year = Number(c.code)
+    const camp = responses.filter((r) => r.campaign_id === c.id)
+    if (camp.length === 0) continue
+    const campAnswers = answersForResponses(camp, answers)
+
+    const comp: Record<string, number | null> = {}
+    for (const co of composites) {
+      if (isStandaloneComposite(co)) continue
+      comp[co.code] = compositeStats(co.code, questions, campAnswers).score
+    }
+    const items: Record<string, number | null> = {}
+    for (const q of questions) {
+      if (!q.active) continue
+      items[q.id] = itemPositivePct(q, campAnswers)
+    }
+    const d3 = questions.find((q) => q.id === 'D3')
+    const e1 = questions.find((q) => q.id === 'E1')
+
+    const existing = rows.findIndex((r) => r.year === year)
+    const row: TrendYear = {
+      year, label: c.code, fromPortal: true,
+      respondents: camp.length, responseRate: null,
+      composites: comp, items,
+      eventsReportedPositive: d3 ? itemPositivePct(d3, campAnswers) : null,
+      safetyRatingPositive:   e1 ? itemPositivePct(e1, campAnswers) : null,
+    }
+    // A live campaign always wins over a published figure for the same year.
+    if (existing >= 0) rows[existing] = row; else rows.push(row)
+  }
+
+  return rows.sort((a, b) => a.year - b.year)
+}
+
+/** Difference between the two most recent years, for arrows. */
+export function trendDelta(rows: TrendYear[], pick: (r: TrendYear) => number | null): number | null {
+  if (rows.length < 2) return null
+  const cur = pick(rows[rows.length - 1])
+  const prev = pick(rows[rows.length - 2])
+  if (cur === null || prev === null) return null
+  return cur - prev
+}
