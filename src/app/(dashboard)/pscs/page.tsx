@@ -3411,29 +3411,7 @@ function ReportTrend({
         </div>
 
         <div className="rc-section">
-          <div className="rc-st">{language === 'en' ? '2 · Composite Measures (% positive)' : '2 · Ukuran Komposit (% positif)'}</div>
-          <table className="trend-tbl">
-            <thead>
-              <tr>
-                <th className="left">{language === 'en' ? 'Composite' : 'Komposit'}</th>
-                {rows.map((r) => <th key={r.year}>{r.label}</th>)}
-                <th>{language === 'en' ? 'Change' : 'Ubah'}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {compRows.map(({ code, co }) => (
-                <tr key={code}>
-                  <td className="left">{language === 'en' ? co!.name_en : co!.name_ms}</td>
-                  {yearCols((r) => r.composites[code] ?? null)}
-                  <td>{deltaCell(last.composites[code] ?? null, prev.composites[code] ?? null)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="rc-section">
-          <div className="rc-st">{language === 'en' ? '3 · Composite Measure Average' : '3 · Purata Ukuran Komposit'}</div>
+          <div className="rc-st">{language === 'en' ? '2 · Composite Measure Average' : '2 · Purata Ukuran Komposit'}</div>
           <table className="trend-tbl">
             <thead>
               <tr>
@@ -3455,6 +3433,28 @@ function ReportTrend({
                 {yearCols((r) => r.compositeAverage)}
                 <td>{deltaCell(last.compositeAverage, prev.compositeAverage)}</td>
               </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div className="rc-section">
+          <div className="rc-st">{language === 'en' ? '3 · Composite Measures (% positive)' : '3 · Ukuran Komposit (% positif)'}</div>
+          <table className="trend-tbl">
+            <thead>
+              <tr>
+                <th className="left">{language === 'en' ? 'Composite' : 'Komposit'}</th>
+                {rows.map((r) => <th key={r.year}>{r.label}</th>)}
+                <th>{language === 'en' ? 'Change' : 'Ubah'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {compRows.map(({ code, co }) => (
+                <tr key={code}>
+                  <td className="left">{language === 'en' ? co!.name_en : co!.name_ms}</td>
+                  {yearCols((r) => r.composites[code] ?? null)}
+                  <td>{deltaCell(last.composites[code] ?? null, prev.composites[code] ?? null)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -3637,39 +3637,8 @@ function TrendTab({
         </div>
       </Panel>
 
-      {/* 2 — Composites */}
-      <Panel title={language === 'en' ? '2 · Composite Measures (% positive)' : '2 · Ukuran Komposit (% positif)'}>
-        <div className="tbl-wrap">
-          <table className="trend-tbl">
-            <thead>
-              <tr>
-                <th className="left">{language === 'en' ? 'Composite' : 'Komposit'}</th>
-                {rows.map((r) => <th key={r.year}>{r.label}</th>)}
-                <th>{language === 'en' ? 'Change' : 'Perubahan'}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {compRows.map(({ code, co }) => (
-                <tr key={code}>
-                  <td className="left">{language === 'en' ? co!.name_en : co!.name_ms}</td>
-                  {rows.map((r) => {
-                    const v = r.composites[code] ?? null
-                    return (
-                      <td key={r.year} style={{ color: v === null ? 'var(--muted)' : BAND_COLOR[band(v)], fontWeight: r.fromPortal ? 700 : 500 }}>
-                        {fmtPct(v)}
-                      </td>
-                    )
-                  })}
-                  <td>{deltaCell(last.composites[code] ?? null, prev ? prev.composites[code] ?? null : null)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
-
-      {/* 3 — Composite measure average */}
-      <Panel title={language === 'en' ? '3 · Composite Measure Average' : '3 · Purata Ukuran Komposit'}>
+      {/* 2 — Composite measure average */}
+      <Panel title={language === 'en' ? '2 · Composite Measure Average' : '2 · Purata Ukuran Komposit'}>
         <div className="trend-tiles">
           {rows.map((r) => (
             <div className={`trend-tile${r.fromPortal ? ' live' : ''}`} key={r.year}>
@@ -3698,6 +3667,37 @@ function TrendTab({
             {language === 'en' ? 'Change vs ' : 'Perubahan vs '}{prev ? prev.label : '—'}:{' '}
             {deltaCell(last.compositeAverage, prev ? prev.compositeAverage : null)}
           </span>
+        </div>
+      </Panel>
+
+      {/* 3 — Composites */}
+      <Panel title={language === 'en' ? '3 · Composite Measures (% positive)' : '3 · Ukuran Komposit (% positif)'}>
+        <div className="tbl-wrap">
+          <table className="trend-tbl">
+            <thead>
+              <tr>
+                <th className="left">{language === 'en' ? 'Composite' : 'Komposit'}</th>
+                {rows.map((r) => <th key={r.year}>{r.label}</th>)}
+                <th>{language === 'en' ? 'Change' : 'Perubahan'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {compRows.map(({ code, co }) => (
+                <tr key={code}>
+                  <td className="left">{language === 'en' ? co!.name_en : co!.name_ms}</td>
+                  {rows.map((r) => {
+                    const v = r.composites[code] ?? null
+                    return (
+                      <td key={r.year} style={{ color: v === null ? 'var(--muted)' : BAND_COLOR[band(v)], fontWeight: r.fromPortal ? 700 : 500 }}>
+                        {fmtPct(v)}
+                      </td>
+                    )
+                  })}
+                  <td>{deltaCell(last.composites[code] ?? null, prev ? prev.composites[code] ?? null : null)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </Panel>
 
