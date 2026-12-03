@@ -384,7 +384,6 @@ export interface TrendYear {
   /** true for years read live from the database rather than published reports */
   fromPortal: boolean
   respondents: number
-  responseRate: number | null
   composites: Record<string, number | null>
   /** AHRQ "Composite Measure Average" — mean of the composite scores that have a value */
   compositeAverage: number | null
@@ -409,7 +408,7 @@ function itemPositivePct(q: PscsQuestion, answers: PscsAnswer[]): number | null 
 
 export function buildTrend(
   history: {
-    year: number; label: string; respondents: number; responseRate: number | null
+    year: number; label: string; respondents: number
     composites: Record<string, number>; items: Record<string, number>
     compositeAverage: number
     eventsReportedPositive: number; safetyRatingPositive: number
@@ -422,7 +421,7 @@ export function buildTrend(
 ): TrendYear[] {
   const rows: TrendYear[] = history.map((h) => ({
     year: h.year, label: h.label, fromPortal: false,
-    respondents: h.respondents, responseRate: h.responseRate,
+    respondents: h.respondents,
     composites: { ...h.composites }, items: { ...h.items },
     compositeAverage: h.compositeAverage,
     eventsReportedPositive: h.eventsReportedPositive,
@@ -459,7 +458,7 @@ export function buildTrend(
     const existing = rows.findIndex((r) => r.year === year)
     const row: TrendYear = {
       year, label: c.code, fromPortal: true,
-      respondents: camp.length, responseRate: null,
+      respondents: camp.length,
       composites: comp, items, compositeAverage,
       eventsReportedPositive: d3 ? itemPositivePct(d3, campAnswers) : null,
       safetyRatingPositive:   e1 ? itemPositivePct(e1, campAnswers) : null,

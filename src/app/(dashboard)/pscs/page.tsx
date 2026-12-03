@@ -3402,10 +3402,6 @@ function ReportTrend({
                 <td className="left">{language === 'en' ? 'Completed responses' : 'Maklum balas lengkap'}</td>
                 {rows.map((r) => <td key={r.year} style={{ fontWeight: r.fromPortal ? 700 : 500 }}>{r.respondents.toLocaleString()}</td>)}
               </tr>
-              <tr>
-                <td className="left">{language === 'en' ? 'Response rate' : 'Kadar maklum balas'}</td>
-                {rows.map((r) => <td key={r.year}>{r.responseRate === null ? '—' : `${Math.round(r.responseRate * 100)}%`}</td>)}
-              </tr>
             </tbody>
           </table>
         </div>
@@ -3628,9 +3624,9 @@ function TrendTab({
               <div className="l">{r.label}</div>
               <div className="v">{r.respondents.toLocaleString()}</div>
               <div className="s">
-                {r.responseRate !== null
-                  ? `${Math.round(r.responseRate * 100)}% ${language === 'en' ? 'response rate' : 'kadar maklum balas'}`
-                  : (r.fromPortal ? (language === 'en' ? 'from portal' : 'daripada portal') : ' ')}
+                {r.fromPortal
+                  ? (language === 'en' ? 'from portal' : 'daripada portal')
+                  : (language === 'en' ? 'published' : 'diterbitkan')}
               </div>
             </div>
           ))}

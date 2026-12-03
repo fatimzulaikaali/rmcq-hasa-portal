@@ -21,8 +21,6 @@ export interface PscsHistoryYear {
   year: number
   label: string
   respondents: number
-  /** Response rate as published, e.g. 0.27. Null where not reported. */
-  responseRate: number | null
   /** Composite code (matches pscs_composites.code) → % positive */
   composites: Record<string, number>
   /** Question id (matches pscs_questions.id) → % positive */
@@ -40,7 +38,6 @@ export const PSCS_HISTORY: PscsHistoryYear[] = [
     year: 2022,
     label: '2022',
     respondents: 301,
-    responseRate: 0.27,
     composites: {
       SUPV: 71, TEAM: 79, COMM_OP: 73, REP_FREQ: 59, ORG_LEARN: 77,
       COMM_AE: 83, HSM: 51, RESP: 36, HOFF: 48, STAFF: 39,
@@ -65,7 +62,6 @@ export const PSCS_HISTORY: PscsHistoryYear[] = [
     year: 2023,
     label: '2023',
     respondents: 399,
-    responseRate: 0.29,
     composites: {
       SUPV: 67, TEAM: 67, COMM_OP: 65, REP_FREQ: 48, ORG_LEARN: 78,
       COMM_AE: 80, HSM: 47, RESP: 39, HOFF: 49, STAFF: 40,
@@ -90,7 +86,6 @@ export const PSCS_HISTORY: PscsHistoryYear[] = [
     year: 2024,
     label: '2024',
     respondents: 418,
-    responseRate: null,
     composites: {
       SUPV: 70, TEAM: 81, COMM_OP: 71, REP_FREQ: 50, ORG_LEARN: 80,
       COMM_AE: 84, HSM: 43, RESP: 45, HOFF: 54, STAFF: 48,
