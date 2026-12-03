@@ -1722,7 +1722,7 @@ function PscsReport({
   const reportDate = new Date().toISOString().slice(0, 10)
 
   return (
-    <>
+    <ReportCampaignContext.Provider value={campaign}>
       <ReportCover
         scopeName={scopeNameStr}
         kindLabel={kindLabel}
@@ -1794,7 +1794,7 @@ function PscsReport({
         language={language}
       />
       <ReportMethodology language={language} />
-    </>
+    </ReportCampaignContext.Provider>
   )
 }
 
@@ -3322,17 +3322,29 @@ function ReportMethodology({ language }: { language: 'en' | 'ms' }) {
   )
 }
 
-/* ----- Shared report footer ----- */
+/* ----- Shared report footer -----
+ *
+ * The survey name (which already carries the campaign year, e.g. "Patient
+ * Safety Culture Survey 2026") comes from the campaign row, so the footer
+ * follows whichever campaign is being reported instead of being hardcoded.
+ * Supplied by context because eight separate page components render the
+ * footer and none of them otherwise needs the campaign.
+ */
+const ReportCampaignContext = React.createContext<PscsCampaign | null>(null)
 
 function ReportFooter({ language }: { language: 'en' | 'ms' }) {
+  const campaign = React.useContext(ReportCampaignContext)
   const today = new Date().toISOString().slice(0, 10)
+  const surveyName = campaign
+    ? (language === 'en' ? campaign.name_en : campaign.name_ms)
+    : (language === 'en' ? 'Patient Safety Culture Survey' : 'Tinjauan Budaya Keselamatan Pesakit')
   return (
     <div className="rc-foot rc-foot-paged">
       <span className="rc-foot-spacer" />
       <span className="rc-foot-text">
         {language === 'en'
-          ? `RMCQ · Quality Assurance and Document Management Unit · Patient Safety Culture Survey · Confidential · Generated ${today}`
-          : `RMCQ · Unit Jaminan Kualiti dan Pengurusan Dokumen · Tinjauan Budaya Keselamatan Pesakit · Sulit · Dihasilkan ${today}`}
+          ? `RMCQ · ${surveyName} · Confidential · Generated ${today}`
+          : `RMCQ · ${surveyName} · Sulit · Dihasilkan ${today}`}
       </span>
       <span className="rc-foot-pageno" aria-hidden="true" />
     </div>
