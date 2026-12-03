@@ -386,6 +386,8 @@ export interface TrendYear {
   respondents: number
   responseRate: number | null
   composites: Record<string, number | null>
+  /** AHRQ "Composite Measure Average" — mean of the composite scores that have a value */
+  compositeAverage: number | null
   items: Record<string, number | null>
   eventsReportedPositive: number | null
   safetyRatingPositive: number | null
@@ -409,6 +411,7 @@ export function buildTrend(
   history: {
     year: number; label: string; respondents: number; responseRate: number | null
     composites: Record<string, number>; items: Record<string, number>
+    compositeAverage: number
     eventsReportedPositive: number; safetyRatingPositive: number
   }[],
   campaigns: { id: number; code: string; open_date: string }[],
@@ -421,6 +424,7 @@ export function buildTrend(
     year: h.year, label: h.label, fromPortal: false,
     respondents: h.respondents, responseRate: h.responseRate,
     composites: { ...h.composites }, items: { ...h.items },
+    compositeAverage: h.compositeAverage,
     eventsReportedPositive: h.eventsReportedPositive,
     safetyRatingPositive: h.safetyRatingPositive,
   }))
@@ -443,6 +447,12 @@ export function buildTrend(
       if (!q.active) continue
       items[q.id] = itemPositivePct(q, campAnswers)
     }
+    // AHRQ composite measure average = mean of the composite scores that have a value
+    const scored = Object.values(comp).filter((v): v is number => v !== null)
+    const compositeAverage = scored.length === 0
+      ? null
+      : scored.reduce((a, b) => a + b, 0) / scored.length
+
     const d3 = questions.find((q) => q.id === 'D3')
     const e1 = questions.find((q) => q.id === 'E1')
 
@@ -450,7 +460,7 @@ export function buildTrend(
     const row: TrendYear = {
       year, label: c.code, fromPortal: true,
       respondents: camp.length, responseRate: null,
-      composites: comp, items,
+      composites: comp, items, compositeAverage,
       eventsReportedPositive: d3 ? itemPositivePct(d3, campAnswers) : null,
       safetyRatingPositive:   e1 ? itemPositivePct(e1, campAnswers) : null,
     }

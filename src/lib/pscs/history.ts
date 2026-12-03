@@ -27,6 +27,8 @@ export interface PscsHistoryYear {
   composites: Record<string, number>
   /** Question id (matches pscs_questions.id) → % positive */
   items: Record<string, number>
+  /** AHRQ "Composite Measure Average" — mean of the 10 composite scores, as published */
+  compositeAverage: number
   /** D3: % who reported at least one patient safety event */
   eventsReportedPositive: number
   /** E1: % rating their unit Excellent or Very Good */
@@ -55,6 +57,7 @@ export const PSCS_HISTORY: PscsHistoryYear[] = [
       F6: 59, F4: 37, F5: 49,
       A2: 41, A3: 9, A5: 49, A11: 58,
     },
+    compositeAverage: 62,
     eventsReportedPositive: 41,
     safetyRatingPositive: 37,
   },
@@ -79,6 +82,7 @@ export const PSCS_HISTORY: PscsHistoryYear[] = [
       F6: 44, F4: 47, F5: 58,
       A2: 40, A3: 11, A5: 52, A11: 58,
     },
+    compositeAverage: 58,
     eventsReportedPositive: 35,
     safetyRatingPositive: 42,
   },
@@ -103,6 +107,7 @@ export const PSCS_HISTORY: PscsHistoryYear[] = [
       F6: 61, F4: 46, F5: 54,
       A2: 56, A3: 9, A5: 61, A11: 65,
     },
+    compositeAverage: 62,
     eventsReportedPositive: 36,
     safetyRatingPositive: 57,
   },

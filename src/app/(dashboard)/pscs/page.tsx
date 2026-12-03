@@ -3406,6 +3406,10 @@ function ReportTrend({
                 <td className="left">{language === 'en' ? 'Response rate' : 'Kadar maklum balas'}</td>
                 {rows.map((r) => <td key={r.year}>{r.responseRate === null ? '—' : `${Math.round(r.responseRate * 100)}%`}</td>)}
               </tr>
+              <tr>
+                <td className="left"><b>{language === 'en' ? 'Composite Measure Average' : 'Purata Ukuran Komposit'}</b></td>
+                {yearCols((r) => r.compositeAverage)}
+              </tr>
             </tbody>
           </table>
         </div>
@@ -3607,6 +3611,27 @@ function TrendTab({
               </div>
             </div>
           ))}
+        </div>
+        <div className="trend-avg">
+          <div className="trend-avg-l">
+            {language === 'en' ? 'Composite Measure Average' : 'Purata Ukuran Komposit'}
+          </div>
+          <div className="trend-avg-vals">
+            {rows.map((r) => (
+              <div className={`trend-avg-v${r.fromPortal ? ' live' : ''}`} key={r.year}>
+                <span className="y">{r.label}</span>
+                <span
+                  className="p"
+                  style={{ color: r.compositeAverage === null ? 'var(--muted)' : BAND_COLOR[band(r.compositeAverage)] }}
+                >
+                  {fmtPct(r.compositeAverage)}
+                </span>
+              </div>
+            ))}
+            <div className="trend-avg-d">
+              {deltaCell(last.compositeAverage, prev ? prev.compositeAverage : null)}
+            </div>
+          </div>
         </div>
       </Panel>
 
