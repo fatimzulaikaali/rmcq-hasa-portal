@@ -1,3 +1,5 @@
+import { caseTimeliness } from './timeliness'
+
 export interface Incident {
   id: string
   incident_id: string | null
@@ -20,10 +22,14 @@ export interface Incident {
   is_ii: number | null
   ii_status: string | null
   action_due_date: string | null
+  /** When the incident was reported to RMCQ — start of the RCA/II clock. */
+  date_reported: string | null
+  /** When the RCA / Internal Investigation report was actually submitted. */
   submission_date: string | null
 }
 
 export interface IrFilters {
+  year: string // 'all' | 'YYYY' — scopes every other filter and every chart
   month: string // 'all' | 'YYYY-MM'
   dept: string // 'all' | dept_code
   careSetting: string // 'all' | INPATIENT etc
@@ -33,6 +39,7 @@ export interface IrFilters {
 }
 
 export const DEFAULT_FILTERS: IrFilters = {
+  year: 'all',
   month: 'all',
   dept: 'all',
   careSetting: 'all',
@@ -98,9 +105,11 @@ export function monthLabel(key: string): string {
   if (!y || !m) return key
   return `${MONTH_LABEL[parseInt(m, 10) - 1]} ${y}`
 }
-export function submissionMonthKey(r: { submission_date: string | null; incident_month: string | null }): string | null {
-  // Prefer submission_date (when the report was filed) — falls back to incident_month if missing
-  return monthKey(r.submission_date) ?? monthKey(r.incident_month)
+export function submissionMonthKey(r: { date_reported: string | null; incident_month: string | null }): string | null {
+  // Month the incident was reported to RMCQ — falls back to incident_month.
+  // (This used to read submission_date, which at the time held the reported
+  // date; the two are now separate columns.)
+  return monthKey(r.date_reported) ?? monthKey(r.incident_month)
 }
 
 export function isPrimaryDept(code: string | null): boolean {
@@ -120,6 +129,7 @@ export function isPsi(r: Incident): boolean {
 
 export function applyFilters(rows: Incident[], f: IrFilters): Incident[] {
   return rows.filter((r) => {
+    if (f.year !== 'all' && yearKey(r) !== f.year) return false
     if (f.month !== 'all' && monthKey(r.incident_month) !== f.month) return false
     if (f.dept !== 'all' && r.dept_code !== f.dept) return false
     if (f.careSetting !== 'all' && (r.care_setting ?? '').toUpperCase() !== f.careSetting) return false
@@ -137,6 +147,28 @@ export function uniqueValues(rows: Incident[], key: keyof Incident): string[] {
     if (typeof v === 'string' && v.trim()) set.add(v.trim())
   }
   return Array.from(set).sort((a, b) => a.localeCompare(b))
+}
+
+/**
+ * Calendar year of an incident. Taken from the incident month, falling back to
+ * the reported date and then to the Incident ID (IR/YYYY/nnn), so a row with a
+ * malformed date still lands in the right year rather than vanishing.
+ */
+export function yearKey(r: Pick<Incident, 'incident_month' | 'date_reported' | 'incident_id'>): string | null {
+  const m = monthKey(r.incident_month) ?? monthKey(r.date_reported)
+  if (m) return m.slice(0, 4)
+  const id = /^[A-Z]+\/(\d{4})\//.exec((r.incident_id ?? '').trim().toUpperCase())
+  return id ? id[1] : null
+}
+
+/** Years present in the data, newest first. */
+export function uniqueYears(rows: Incident[]): string[] {
+  const set = new Set<string>()
+  for (const r of rows) {
+    const y = yearKey(r)
+    if (y) set.add(y)
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a))
 }
 
 export function uniqueMonths(rows: Incident[]): { value: string; label: string }[] {
@@ -314,8 +346,9 @@ export function iiBuckets(rows: Incident[]): {
   const pending: Incident[] = []
   let total = 0
   for (const r of rows) {
-    const status = parseIiStatus(r.ii_status)
-    if (status === 'Non-II') { nonII++; continue }
+    const t = caseTimeliness(r, 'II')
+    if (!t.applicable) { nonII++; continue }
+    const status = t.state
     total++
     if (status === 'Overdue') overdue.push(r)
     else if (status === 'Pending') pending.push(r)
@@ -338,8 +371,9 @@ export function rcaBuckets(rows: Incident[]): {
   const pending: Incident[] = []
   let total = 0
   for (const r of rows) {
-    const status = parseRcaStatus(r.rca_status)
-    if (status === 'Non-RCA') { nonRCA++; continue }
+    const t = caseTimeliness(r, 'RCA')
+    if (!t.applicable) { nonRCA++; continue }
+    const status = t.state
     total++
     if (status === 'Overdue') overdue.push(r)
     else if (status === 'Pending') pending.push(r)

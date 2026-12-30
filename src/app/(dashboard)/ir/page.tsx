@@ -64,8 +64,11 @@ import {
   type Severity,
   uniqueMonths,
   uniqueValues,
+  uniqueYears,
+  yearKey,
   activeMonthRange,
 } from '@/lib/ir/dashboard-helpers'
+import { turnaroundStats, outstandingCases, caseTimeliness } from '@/lib/ir/timeliness'
 
 ChartJS.register(
   CategoryScale,
@@ -83,7 +86,7 @@ ChartJS.register(
 type TabId =
   | 'overview' | 'categories' | 'severity'
   | 'ii' | 'rca' | 'reporting'
-  | 'non-psi' | 'report-card' | 'all-records' | 'upload'
+  | 'non-psi' | 'year-compare' | 'report-card' | 'all-records' | 'upload'
 
 const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: 'overview',     label: 'Overview',              icon: '📊' },
@@ -93,6 +96,7 @@ const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: 'rca',          label: 'RCA',                   icon: '🧩' },
   { id: 'reporting',    label: 'Reporting Culture',     icon: '🏢' },
   { id: 'non-psi',      label: 'Non-PSI Incidents',     icon: '📁' },
+  { id: 'year-compare', label: 'Year Comparison',       icon: '📈' },
   { id: 'report-card',  label: 'Report Card',           icon: '📄' },
   { id: 'all-records',  label: 'All Records',           icon: '📋' },
   { id: 'upload',       label: 'Upload Workbook',       icon: '⬆' },
@@ -155,7 +159,7 @@ export default function IrPage() {
       const { data, error } = await supabase
         .from('incidents')
         .select(
-          'id,incident_id,incident_month,dept_code,action_dept,reporting_dept,care_setting,ward,category,sub_category,sentinel,incident_type,severity_real,severity_potential,action_taken,case_closed,is_rca,rca_status,is_ii,ii_status,action_due_date,submission_date'
+          'id,incident_id,incident_month,dept_code,action_dept,reporting_dept,care_setting,ward,category,sub_category,sentinel,incident_type,severity_real,severity_potential,action_taken,case_closed,is_rca,rca_status,is_ii,ii_status,action_due_date,date_reported,submission_date'
         )
         .order('incident_month', { ascending: true })
         .limit(50000)
@@ -172,7 +176,20 @@ export default function IrPage() {
 
   const filtered = useMemo(() => (rows ? applyFilters(rows, filters) : []), [rows, filters])
 
-  const monthOpts = useMemo(() => uniqueMonths(rows ?? []), [rows])
+  const yearOpts = useMemo(() => uniqueYears(rows ?? []), [rows])
+
+  // Default to the most recent year with data, so adding next year's workbook
+  // never silently mixes two years into the same chart.
+  useEffect(() => {
+    if (!rows || yearOpts.length === 0) return
+    setFilters((f) => (f.year === 'all' ? { ...f, year: yearOpts[0] } : f))
+  }, [rows, yearOpts])
+
+  // Months are scoped to the chosen year.
+  const monthOpts = useMemo(
+    () => uniqueMonths((rows ?? []).filter((r) => filters.year === 'all' || yearKey(r) === filters.year)),
+    [rows, filters.year],
+  )
   const deptOpts = useMemo(() => uniqueValues(rows ?? [], 'dept_code'), [rows])
   const catOpts = useMemo(() => uniqueValues(rows ?? [], 'category'), [rows])
   const wardOpts = useMemo(() => {
@@ -193,6 +210,12 @@ export default function IrPage() {
 
         <div className="sb-filters">
           <div className="sf-lbl">🔎 Filters</div>
+          <FilterSelect
+            label="Year"
+            value={filters.year}
+            onChange={(v) => setFilters({ ...filters, year: v, month: 'all' })}
+            options={[{ value: 'all', label: 'All Years' }, ...yearOpts.map((y) => ({ value: y, label: y }))]}
+          />
           <FilterSelect
             label="Month"
             value={filters.month}
@@ -229,7 +252,7 @@ export default function IrPage() {
             onChange={(v) => setFilters({ ...filters, ward: v })}
             options={[{ value: 'all', label: 'All Wards' }, ...wardOpts.map((v) => ({ value: v, label: v }))]}
           />
-          <button className="reset-btn" onClick={() => setFilters(DEFAULT_FILTERS)} type="button">
+          <button className="reset-btn" onClick={() => setFilters({ ...DEFAULT_FILTERS, year: filters.year })} type="button">
             ↺ Reset Filters
           </button>
         </div>
@@ -245,7 +268,9 @@ export default function IrPage() {
               onClick={() => setSidebarOpen((v) => !v)}
             >☰</button>
             <div>
-              <div className="tb-title">Patient Safety Incident Reporting 2026</div>
+              <div className="tb-title">
+                Patient Safety Incident Reporting{filters.year !== 'all' ? ` ${filters.year}` : ''}
+              </div>
               <div className="tb-meta">Hospital Al-Sultan Abdullah UiTM · {meta}</div>
             </div>
           </div>
@@ -290,6 +315,7 @@ export default function IrPage() {
               {tab === 'rca'         && <RcaTab rows={filtered} />}
               {tab === 'reporting'   && <ReportingTab rows={filtered} />}
               {tab === 'non-psi'     && <NonPsiTab rows={filtered} />}
+              {tab === 'year-compare' && <YearCompareTab rows={rows} />}
               {tab === 'report-card' && <ReportCardTab rows={rows} />}
               {tab === 'all-records' && <AllRecordsTab rows={filtered} />}
               {tab === 'upload'      && <IrUploadTab onUploaded={() => setRefreshTick((t) => t + 1)} />}
@@ -935,10 +961,20 @@ function SeverityDoughnut({ counts: c }: { counts: Record<Severity, number> }) {
 
 function IiTab({ rows }: { rows: Incident[] }) {
   const iiCases = useMemo(() => rows.filter((r) => (r.is_ii ?? 0) === 1), [rows])
-  const iiOverdue = useMemo(() => iiCases.filter((r) => (r.ii_status ?? '').includes('Overdue')), [iiCases])
-  const iiPending = useMemo(() => iiCases.filter((r) => (r.ii_status ?? '').includes('Pending') && !(r.ii_status ?? '').includes('Overdue')), [iiCases])
-  const iiOnTime = useMemo(() => iiCases.filter((r) => (r.ii_status ?? '').toLowerCase().includes('on time')), [iiCases])
-  const iiLate = useMemo(() => iiCases.filter((r) => (r.ii_status ?? '').toLowerCase().includes('late') && !(r.ii_status ?? '').toLowerCase().includes('on time')), [iiCases])
+  // State comes from the dates (see lib/ir/timeliness), not from the status
+  // text, so the dashboard can also report how long each case took.
+  const byState = useMemo(() => {
+    const g: Record<string, Incident[]> = { Overdue: [], Pending: [], 'On Time': [], Late: [] }
+    for (const r of iiCases) {
+      const t = caseTimeliness(r, 'II')
+      if (g[t.state]) g[t.state].push(r)
+    }
+    return g
+  }, [iiCases])
+  const iiOverdue = byState.Overdue
+  const iiPending = byState.Pending
+  const iiOnTime  = byState['On Time']
+  const iiLate    = byState.Late
 
   const overdueByDept = useMemo(() => sortedTop(counts(iiOverdue, (r) => r.action_dept)), [iiOverdue])
   const pendingByDept = useMemo(() => sortedTop(counts(iiPending, (r) => r.action_dept)), [iiPending])
@@ -967,6 +1003,8 @@ function IiTab({ rows }: { rows: Incident[] }) {
         <MetricCard tone="green" label="On Time"    value={iiOnTime.length} />
         <MetricCard tone="blue"  label="Late"       value={iiLate.length} />
       </div>
+
+      <TurnaroundPanels rows={iiCases} kind="II" />
 
       <Panel title="Internal Investigations by Submission Month">
         <div style={{ height: 220 }}>
@@ -1091,6 +1129,268 @@ function IiTab({ rows }: { rows: Incident[] }) {
   )
 }
 
+/* =========================================================================
+ * SHARED — turnaround time and overdue countdown (RCA / II)
+ * ========================================================================= */
+
+/** "32 days", "1 day", "—" */
+function days(n: number | null | undefined): string {
+  if (n == null) return '—'
+  return `${n.toLocaleString()} day${Math.abs(n) === 1 ? '' : 's'}`
+}
+
+function StatBox({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+  return (
+    <div style={{ padding: '10px 12px', borderRadius: 'var(--rs)', background: '#F3F6F8' }}>
+      <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{label}</div>
+      <div style={{ fontSize: 21, fontWeight: 700, color: tone ?? 'var(--ink)' }}>{value}</div>
+      {sub && <div style={{ fontSize: 10, color: 'var(--muted)' }}>{sub}</div>}
+    </div>
+  )
+}
+
+/**
+ * How long cases actually take, and how long the outstanding ones have been
+ * running. Both are computed from the dates in the workbook.
+ */
+function TurnaroundPanels({ rows, kind }: { rows: Incident[]; kind: 'RCA' | 'II' }) {
+  const stats = useMemo(() => turnaroundStats(rows, kind), [rows, kind])
+  const outstanding = useMemo(() => outstandingCases(rows, kind), [rows, kind])
+  const label = kind === 'RCA' ? 'RCA' : 'Internal Investigation'
+
+  const buckets = useMemo(() => {
+    const b = { b1: 0, b2: 0, b3: 0, b4: 0 }
+    for (const { t } of outstanding) {
+      const d = t.daysOverdue
+      if (d == null) continue
+      if (d <= 30) b.b1++
+      else if (d <= 90) b.b2++
+      else if (d <= 180) b.b3++
+      else b.b4++
+    }
+    return b
+  }, [outstanding])
+
+  const noDates = stats.takenN === 0 && stats.overdueMedian == null
+
+  return (
+    <>
+      <Panel
+        title={`⏱ ${label} — Time Taken`}
+        subtitle="Measured from the date the incident was reported to the date the report was submitted."
+      >
+        {noDates ? (
+          <div style={{ color: 'var(--muted)', fontSize: 12 }}>
+            No dates available yet. Re-upload the workbook so the Submission Date column is imported.
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
+            <StatBox label="Allowed (median)" value={days(stats.allowedMedian)} />
+            <StatBox label="Taken (median)" value={days(stats.takenMedian)} sub={`${stats.takenN} submitted`} />
+            <StatBox label="Taken (longest)" value={days(stats.takenMax)} />
+            <StatBox
+              label="On-time rate"
+              value={stats.onTimeRate == null ? '—' : `${stats.onTimeRate}%`}
+              sub="of submitted reports"
+              tone={stats.onTimeRate == null ? undefined : stats.onTimeRate >= 75 ? '#2E7D52' : stats.onTimeRate >= 50 ? '#B07000' : '#B23A48'}
+            />
+            <StatBox label="Late by (median)" value={days(stats.lateMedian)} sub={`${stats.lateN} late`} tone="#B23A48" />
+            <StatBox label="Late by (worst)" value={days(stats.lateMax)} tone="#B23A48" />
+          </div>
+        )}
+      </Panel>
+
+      <Panel
+        title={`⏳ ${label} — Outstanding Countdown`}
+        subtitle="Cases not yet submitted, longest running first. Negative figures are still within the deadline."
+      >
+        {outstanding.length === 0 ? (
+          <div style={{ color: 'var(--muted)', fontSize: 12 }}>Nothing outstanding.</div>
+        ) : (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8, marginBottom: 10 }}>
+              <StatBox label="Overdue now" value={String(stats.overdue)} tone="#B23A48" />
+              <StatBox label="Overdue (median)" value={days(stats.overdueMedian)} tone="#B23A48" />
+              <StatBox label="Overdue (worst)" value={days(stats.overdueMax)} tone="#B23A48" />
+              <StatBox label="Still within deadline" value={String(stats.pending)} tone="#B07000" />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8, marginBottom: 12 }}>
+              <StatBox label="1–30 days" value={String(buckets.b1)} />
+              <StatBox label="31–90 days" value={String(buckets.b2)} />
+              <StatBox label="91–180 days" value={String(buckets.b3)} />
+              <StatBox label="Over 180 days" value={String(buckets.b4)} tone="#B23A48" />
+            </div>
+            <div className="tw">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Incident ID</th><th>Dept</th><th>Reported</th><th>Due</th>
+                    <th style={{ textAlign: 'right' }}>Overdue</th><th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {outstanding.slice(0, 40).map(({ row, t }) => (
+                    <tr key={row.id}>
+                      <td style={{ fontFamily: 'monospace' }}>{row.incident_id ?? '—'}</td>
+                      <td>{row.action_dept ?? '—'}</td>
+                      <td>{row.date_reported ?? '—'}</td>
+                      <td>{row.action_due_date ?? '—'}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 700, color: t.daysOverdue ? '#B23A48' : '#B07000' }}>
+                        {t.daysOverdue != null ? days(t.daysOverdue) : `${days(t.daysRemaining)} left`}
+                      </td>
+                      <td><StatusBadge kind={kind === 'RCA' ? 'rca' : 'ii'} status={t.state} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {outstanding.length > 40 && (
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
+                Showing the 40 longest running of {outstanding.length}.
+              </div>
+            )}
+          </>
+        )}
+      </Panel>
+    </>
+  )
+}
+
+/* =========================================================================
+ * TAB — YEAR COMPARISON
+ * ========================================================================= */
+
+/**
+ * Compares whole years side by side. Reads the unfiltered row set on purpose:
+ * the sidebar year filter scopes every other tab to one year, and this tab
+ * exists precisely to look across them.
+ */
+function YearCompareTab({ rows }: { rows: Incident[] }) {
+  const years = useMemo(() => uniqueYears(rows).slice().reverse(), [rows])
+
+  const perYear = useMemo(() => years.map((y) => {
+    const rs = rows.filter((r) => yearKey(r) === y)
+    const sev = severityCounts(rs)
+    return {
+      year: y,
+      rows: rs,
+      total: rs.length,
+      sentinel: rs.filter((r) => r.sentinel === true).length,
+      nearMiss: rs.filter((r) => (r.incident_type ?? '').toUpperCase().replace(/\s+/g, '') === 'NEARMISS').length,
+      closed: rs.filter((r) => r.case_closed === true).length,
+      severe: (sev['DEATH'] ?? 0) + (sev['SEVERE'] ?? 0),
+      ii: turnaroundStats(rs, 'II'),
+      rca: turnaroundStats(rs, 'RCA'),
+    }
+  }), [years, rows])
+
+  if (years.length === 0) return <div className="ac">No data loaded.</div>
+
+  if (years.length < 2) {
+    return (
+      <div className="ac amber">
+        Only {years[0]} is loaded, so there is nothing to compare yet. Upload an earlier or later
+        year&rsquo;s workbook and this tab will fill in automatically — incident IDs carry the year,
+        so the two sets will not overwrite each other.
+      </div>
+    )
+  }
+
+  const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` : '—')
+
+  const Row = ({ label, pick, hint }: { label: string; pick: (y: typeof perYear[number]) => string | number; hint?: string }) => (
+    <tr>
+      <td style={{ fontWeight: 600 }}>
+        {label}
+        {hint && <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 400 }}>{hint}</div>}
+      </td>
+      {perYear.map((y) => <td key={y.year} style={{ textAlign: 'center' }}>{pick(y)}</td>)}
+    </tr>
+  )
+
+  return (
+    <>
+      <Panel title="📈 Incidents Reported by Year">
+        <div style={{ height: 240 }}>
+          <Bar
+            data={{
+              labels: years,
+              datasets: [{ label: 'Incidents', data: perYear.map((y) => y.total), backgroundColor: '#185FA5', borderRadius: 4 }],
+            }}
+            options={{
+              responsive: true, maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+              scales: {
+                y: { beginAtZero: true, ticks: { font: { size: 11 } }, grid: { color: '#E0DED6' } },
+                x: { ticks: { font: { size: 12 } }, grid: { display: false } },
+              },
+            }}
+          />
+        </div>
+      </Panel>
+
+      <Panel title="Reporting Volume and Outcome">
+        <div className="tw">
+          <table>
+            <thead>
+              <tr><th>Measure</th>{years.map((y) => <th key={y} style={{ textAlign: 'center' }}>{y}</th>)}</tr>
+            </thead>
+            <tbody>
+              <Row label="Incidents reported" pick={(y) => y.total.toLocaleString()} />
+              <Row label="Near miss" pick={(y) => `${y.nearMiss} (${pct(y.nearMiss, y.total)})`} hint="A higher share suggests a more open reporting culture" />
+              <Row label="Severe outcome" pick={(y) => `${y.severe} (${pct(y.severe, y.total)})`} hint="Death or severe harm" />
+              <Row label="Sentinel events" pick={(y) => y.sentinel} />
+              <Row label="Cases closed" pick={(y) => `${y.closed} (${pct(y.closed, y.total)})`} />
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      <Panel title="Internal Investigation by Year">
+        <div className="tw">
+          <table>
+            <thead>
+              <tr><th>Measure</th>{years.map((y) => <th key={y} style={{ textAlign: 'center' }}>{y}</th>)}</tr>
+            </thead>
+            <tbody>
+              <Row label="Cases requiring II" pick={(y) => y.ii.total} />
+              <Row label="Submitted on time" pick={(y) => y.ii.onTime} />
+              <Row label="Submitted late" pick={(y) => y.ii.late} />
+              <Row label="Still outstanding" pick={(y) => y.ii.overdue + y.ii.pending} />
+              <Row label="On-time rate" pick={(y) => (y.ii.onTimeRate == null ? '—' : `${y.ii.onTimeRate}%`)} hint="Of reports actually submitted" />
+              <Row label="Days taken (median)" pick={(y) => days(y.ii.takenMedian)} />
+              <Row label="Days late (median)" pick={(y) => days(y.ii.lateMedian)} />
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      <Panel title="RCA by Year">
+        <div className="tw">
+          <table>
+            <thead>
+              <tr><th>Measure</th>{years.map((y) => <th key={y} style={{ textAlign: 'center' }}>{y}</th>)}</tr>
+            </thead>
+            <tbody>
+              <Row label="Cases requiring RCA" pick={(y) => y.rca.total} />
+              <Row label="Submitted on time" pick={(y) => y.rca.onTime} />
+              <Row label="Submitted late" pick={(y) => y.rca.late} />
+              <Row label="Still outstanding" pick={(y) => y.rca.overdue + y.rca.pending} />
+              <Row label="On-time rate" pick={(y) => (y.rca.onTimeRate == null ? '—' : `${y.rca.onTimeRate}%`)} hint="Of reports actually submitted" />
+              <Row label="Days taken (median)" pick={(y) => days(y.rca.takenMedian)} />
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      <div className="ac" style={{ fontSize: 11 }}>
+        Outstanding counts and overdue figures are as at today, so a current year will
+        always look worse than a completed one — cases still have time to run.
+      </div>
+    </>
+  )
+}
+
 function CompactCaseList({ rows, status, kind }: { rows: Incident[]; status: string; kind: 'ii' | 'rca' }) {
   return (
     <div className="tw">
@@ -1123,10 +1423,18 @@ function CompactCaseList({ rows, status, kind }: { rows: Incident[]; status: str
 
 function RcaTab({ rows }: { rows: Incident[] }) {
   const rcaAll = useMemo(() => rows.filter((r) => (r.is_rca ?? 0) === 1), [rows])
-  const rcaOverdue = useMemo(() => rcaAll.filter((r) => (r.rca_status ?? '').includes('Overdue')), [rcaAll])
-  const rcaPendingOnly = useMemo(() => rcaAll.filter((r) => (r.rca_status ?? '').includes('Pending') && !(r.rca_status ?? '').includes('Overdue')), [rcaAll])
-  const rcaOnTime = useMemo(() => rcaAll.filter((r) => (r.rca_status ?? '').toLowerCase().includes('on time')), [rcaAll])
-  const rcaLate = useMemo(() => rcaAll.filter((r) => (r.rca_status ?? '').toLowerCase().includes('late') && !(r.rca_status ?? '').toLowerCase().includes('on time')), [rcaAll])
+  const byState = useMemo(() => {
+    const g: Record<string, Incident[]> = { Overdue: [], Pending: [], 'On Time': [], Late: [] }
+    for (const r of rcaAll) {
+      const t = caseTimeliness(r, 'RCA')
+      if (g[t.state]) g[t.state].push(r)
+    }
+    return g
+  }, [rcaAll])
+  const rcaOverdue = byState.Overdue
+  const rcaPendingOnly = byState.Pending
+  const rcaOnTime = byState['On Time']
+  const rcaLate = byState.Late
 
   const overdueByDept = useMemo(() => sortedTop(counts(rcaOverdue, (r) => r.action_dept)), [rcaOverdue])
   const pendingByDept = useMemo(() => sortedTop(counts(rcaPendingOnly, (r) => r.action_dept)), [rcaPendingOnly])
@@ -1155,6 +1463,8 @@ function RcaTab({ rows }: { rows: Incident[] }) {
         <MetricCard tone="green" label="On Time"   value={rcaOnTime.length} />
         <MetricCard tone="blue"  label="Late"      value={rcaLate.length} />
       </div>
+
+      <TurnaroundPanels rows={rcaAll} kind="RCA" />
 
       <Panel title="RCA by Submission Month">
         <div style={{ height: 220 }}>

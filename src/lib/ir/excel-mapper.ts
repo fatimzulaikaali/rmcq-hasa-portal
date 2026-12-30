@@ -24,6 +24,9 @@ export interface IncidentRow {
   is_ii: number
   ii_status: string | null
   action_due_date: string | null
+  /** When the incident was reported to RMCQ — start of the RCA/II clock. */
+  date_reported: string | null
+  /** When the RCA / Internal Investigation report was actually submitted. */
   submission_date: string | null
 }
 
@@ -120,7 +123,8 @@ const HEADER_MAP: Record<string, keyof IncidentRow> = {
   'IsInternalInvestigation': 'is_ii',
   'InternalInvestigation_Status_summary': 'ii_status',
   'Action Due Date': 'action_due_date',
-  'Date Reported': 'submission_date',
+  'Date Reported': 'date_reported',
+  'Submission Date': 'submission_date',
 }
 
 export const MAPPED_HEADERS = Object.keys(HEADER_MAP)
@@ -152,7 +156,6 @@ export function detectHeaderRow(rows: unknown[][], maxScan = 6): number {
 /** Extra fields we read but that aren't in HEADER_MAP (used as fallbacks). */
 const FALLBACK_HEADERS = [
   'Date of Incident', // fallback for incident_month
-  'Submission Date', // fallback for submission_date
 ]
 
 export const READ_HEADERS = [...MAPPED_HEADERS, ...FALLBACK_HEADERS]
@@ -185,8 +188,11 @@ export function mapRow(raw: Record<string, unknown>): IncidentRow {
     is_ii: toInt(get('IsInternalInvestigation')),
     ii_status: trimStr(get('InternalInvestigation_Status_summary')),
     action_due_date: toIsoDate(get('Action Due Date')),
-    submission_date:
-      toIsoDate(get('Date Reported')) ?? toIsoDate(get('Submission Date')),
+    // These two were previously collapsed into one field, which lost the
+    // actual RCA/II submission date. They are distinct columns in the
+    // workbook and must stay distinct here.
+    date_reported: toIsoDate(get('Date Reported')),
+    submission_date: toIsoDate(get('Submission Date')),
   }
 
   return out
