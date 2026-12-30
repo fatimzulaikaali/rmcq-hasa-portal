@@ -40,12 +40,12 @@ import {
   isPsi,
   monthLabel,
   monthKey,
-  submissionMonthKey,
+  reportMonthKey,
   isPrimaryDept,
   overviewMetrics,
   parseIiStatus,
   parseRcaStatus,
-  PERIOD_OPTIONS,
+  periodOptions,
   PRIMARY_DEPTS,
   ACTION_DEPTS,
   primaryVsReporting,
@@ -177,6 +177,12 @@ export default function IrPage() {
   const filtered = useMemo(() => (rows ? applyFilters(rows, filters) : []), [rows, filters])
 
   const yearOpts = useMemo(() => uniqueYears(rows ?? []), [rows])
+
+  // The report card needs a concrete year even when the filter says "all".
+  const reportYear = useMemo(() => {
+    const y = filters.year !== 'all' ? filters.year : yearOpts[0]
+    return y ? parseInt(y, 10) : new Date().getFullYear()
+  }, [filters.year, yearOpts])
 
   // Default to the most recent year with data, so adding next year's workbook
   // never silently mixes two years into the same chart.
@@ -316,7 +322,7 @@ export default function IrPage() {
               {tab === 'reporting'   && <ReportingTab rows={filtered} />}
               {tab === 'non-psi'     && <NonPsiTab rows={filtered} />}
               {tab === 'year-compare' && <YearCompareTab rows={rows} />}
-              {tab === 'report-card' && <ReportCardTab rows={rows} />}
+              {tab === 'report-card' && <ReportCardTab rows={rows} year={reportYear} />}
               {tab === 'all-records' && <AllRecordsTab rows={filtered} />}
               {tab === 'upload'      && <IrUploadTab onUploaded={() => setRefreshTick((t) => t + 1)} />}
             </>
@@ -468,7 +474,7 @@ function OverviewTab({ rows }: { rows: Incident[] }) {
   const monthly = useMemo(() => {
     const acc = new Map<string, { psi: number; nonPsi: number; total: number }>()
     for (const r of rows) {
-      const k = submissionMonthKey(r); if (!k) continue
+      const k = reportMonthKey(r); if (!k) continue
       if (!acc.has(k)) acc.set(k, { psi: 0, nonPsi: 0, total: 0 })
       const a = acc.get(k)!
       a.total++
@@ -984,7 +990,7 @@ function IiTab({ rows }: { rows: Incident[] }) {
   const byMonth = useMemo(() => {
     const acc = new Map<string, number>()
     for (const r of iiCases) {
-      const k = submissionMonthKey(r); if (!k) continue
+      const k = reportMonthKey(r); if (!k) continue
       acc.set(k, (acc.get(k) ?? 0) + 1)
     }
     const sorted = Array.from(acc.entries()).sort(([a], [b]) => a.localeCompare(b))
@@ -1496,7 +1502,7 @@ function RcaTab({ rows }: { rows: Incident[] }) {
   const byMonth = useMemo(() => {
     const acc = new Map<string, number>()
     for (const r of rcaAll) {
-      const k = submissionMonthKey(r); if (!k) continue
+      const k = reportMonthKey(r); if (!k) continue
       acc.set(k, (acc.get(k) ?? 0) + 1)
     }
     const sorted = Array.from(acc.entries()).sort(([a], [b]) => a.localeCompare(b))
@@ -1750,26 +1756,27 @@ function NonPsiTab({ rows }: { rows: Incident[] }) {
   const byMonth = useMemo(() => {
     const acc = new Map<string, number>()
     for (const r of nonPsi) {
-      const k = monthKey(r.incident_month); if (!k) continue
+      const k = reportMonthKey(r); if (!k) continue
       acc.set(k, (acc.get(k) ?? 0) + 1)
     }
     const sorted = Array.from(acc.entries()).sort(([a], [b]) => a.localeCompare(b))
     return { labels: sorted.map(([k]) => monthLabel(k)), data: sorted.map(([, v]) => v) }
   }, [nonPsi])
-  const monthCount = (k: string) => {
-    const r = byMonth.labels.findIndex((l) => l === k)
-    return r >= 0 ? byMonth.data[r] : 0
-  }
+  // The five most recent months present in the data, rather than a fixed list
+  // of months, so these cards stay correct in every future year.
+  const recentMonths = useMemo(() => {
+    const n = byMonth.labels.length
+    const from = Math.max(0, n - 5)
+    return byMonth.labels.slice(from).map((label, i) => ({ label, value: byMonth.data[from + i] }))
+  }, [byMonth])
 
   return (
     <>
       <div className="mrow" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))' }}>
         <MetricCard tone="gray"  label="Total Non-PSI" value={nonPsi.length} />
-        <MetricCard tone="blue"  label="Dec 2025"      value={monthCount('Dec 2025')} />
-        <MetricCard tone="blue"  label="Jan 2026"      value={monthCount('Jan 2026')} />
-        <MetricCard tone="blue"  label="Feb 2026"      value={monthCount('Feb 2026')} />
-        <MetricCard tone="blue"  label="Mar 2026"      value={monthCount('Mar 2026')} />
-        <MetricCard tone="blue"  label="Apr 2026"      value={monthCount('Apr 2026')} />
+        {recentMonths.map((m) => (
+          <MetricCard key={m.label} tone="blue" label={m.label} value={m.value} />
+        ))}
         <MetricCard tone="green" label="Cases Closed"  value={closed} />
       </div>
 
@@ -1869,12 +1876,12 @@ function NonPsiTab({ rows }: { rows: Incident[] }) {
 
 type ReportMode = 'dept' | 'whole'
 
-function ReportCardTab({ rows }: { rows: Incident[] }) {
+function ReportCardTab({ rows, year }: { rows: Incident[]; year: number }) {
   const [dept, setDept] = useState<string>(PRIMARY_DEPTS[0])
   const [period, setPeriod] = useState<PeriodKey>('YTD')
   const [generated, setGenerated] = useState<{ mode: ReportMode; dept: string; period: PeriodKey } | null>(null)
 
-  const periodRows = useMemo(() => filterByPeriod(rows, period), [rows, period])
+  const periodRows = useMemo(() => filterByPeriod(rows, period, year), [rows, period, year])
 
   function generate(mode: ReportMode) {
     setGenerated({ mode, dept, period })
@@ -1933,7 +1940,7 @@ function ReportCardTab({ rows }: { rows: Incident[] }) {
       <div className="rc-controls">
         <div className="pf">
           <div>
-            <div className="pt">Department Report Card 2026</div>
+            <div className="pt">Department Report Card {year}</div>
             <div className="psub">Select department and period to generate. Includes IR Overview, RCA, and Internal Investigation sections.</div>
           </div>
         </div>
@@ -1952,7 +1959,7 @@ function ReportCardTab({ rows }: { rows: Incident[] }) {
           <div>
             <label>Period</label>
             <select value={period} onChange={(e) => setPeriod(e.target.value as PeriodKey)}>
-              {PERIOD_OPTIONS.map((g) => (
+              {periodOptions(year).map((g) => (
                 <optgroup key={g.group} label={g.group}>
                   {g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </optgroup>
@@ -1971,12 +1978,12 @@ function ReportCardTab({ rows }: { rows: Incident[] }) {
             Choose a department + period and press <b>Generate Report</b>.
           </div>
         )}
-        {generated?.mode === 'whole' && <HospitalReport rows={periodRows} period={generated.period} />}
+        {generated?.mode === 'whole' && <HospitalReport rows={periodRows} period={generated.period} year={year} />}
         {generated?.mode === 'dept' && PRIMARY_DEPTS.includes(generated.dept) && (
-          <PrimaryDeptReport rows={periodRows} dept={generated.dept} period={generated.period} />
+          <PrimaryDeptReport rows={periodRows} dept={generated.dept} period={generated.period} year={year} />
         )}
         {generated?.mode === 'dept' && ACTION_DEPTS.includes(generated.dept) && (
-          <ActionDeptReport rows={periodRows} dept={generated.dept} period={generated.period} />
+          <ActionDeptReport rows={periodRows} dept={generated.dept} period={generated.period} year={year} />
         )}
       </div>
     </>
@@ -1992,8 +1999,8 @@ function ReportFooter() {
   )
 }
 
-function periodLabelFor(p: PeriodKey): string {
-  for (const g of PERIOD_OPTIONS) {
+function periodLabelFor(p: PeriodKey, year: number): string {
+  for (const g of periodOptions(year)) {
     const o = g.options.find((x) => x.value === p)
     if (o) return o.label
   }
@@ -2006,7 +2013,7 @@ function tlForRate(value: number, target: number, higherIsBetter: boolean): stri
   return '🔴'
 }
 
-function HospitalReport({ rows, period }: { rows: Incident[]; period: PeriodKey }) {
+function HospitalReport({ rows, period, year }: { rows: Incident[]; period: PeriodKey; year: number }) {
   const psi = rows.filter(isPsi)
   const sentinel = psi.filter((r) => r.sentinel).length
   const nearMiss = psi.filter((r) => (r.incident_type ?? '').toUpperCase().replace(/\s+/g, '') === 'NEARMISS').length
@@ -2018,14 +2025,14 @@ function HospitalReport({ rows, period }: { rows: Incident[]; period: PeriodKey 
 
   // monthly trend
   const acc = new Map<string, number>()
-  for (const r of psi) { const k = monthKey(r.incident_month); if (k) acc.set(k, (acc.get(k) ?? 0) + 1) }
+  for (const r of psi) { const k = reportMonthKey(r); if (k) acc.set(k, (acc.get(k) ?? 0) + 1) }
   const monthly = Array.from(acc.entries()).sort(([a], [b]) => a.localeCompare(b))
 
   return (
     <div className="rc-page">
       <div className="rc-h">
         <div className="t1">Hospital-Wide Summary</div>
-        <div className="t2">Hospital Al-Sultan Abdullah UiTM · {periodLabelFor(period)}</div>
+        <div className="t2">Hospital Al-Sultan Abdullah UiTM · {periodLabelFor(period, year)}</div>
       </div>
 
       <div className="rc-section">
@@ -2120,7 +2127,7 @@ function SmallStatusRow({ color, label, n }: { color: string; label: string; n: 
   )
 }
 
-function PrimaryDeptReport({ rows, dept, period }: { rows: Incident[]; dept: string; period: PeriodKey }) {
+function PrimaryDeptReport({ rows, dept, period, year }: { rows: Incident[]; dept: string; period: PeriodKey; year: number }) {
   const deptRows = rows.filter((r) => r.dept_code === dept)
   const psi = deptRows.filter(isPsi)
   const sentinel = psi.filter((r) => r.sentinel).length
@@ -2135,7 +2142,7 @@ function PrimaryDeptReport({ rows, dept, period }: { rows: Incident[]; dept: str
 
   // Monthly trend by submission date (date of reporting)
   const monthAcc = new Map<string, number>()
-  for (const r of psi) { const k = submissionMonthKey(r); if (k) monthAcc.set(k, (monthAcc.get(k) ?? 0) + 1) }
+  for (const r of psi) { const k = reportMonthKey(r); if (k) monthAcc.set(k, (monthAcc.get(k) ?? 0) + 1) }
   const monthly = Array.from(monthAcc.entries()).sort(([a], [b]) => a.localeCompare(b))
 
   const byCat = sortedTop(counts(psi, (r) => r.category), 10)
@@ -2180,7 +2187,7 @@ function PrimaryDeptReport({ rows, dept, period }: { rows: Incident[]; dept: str
       <div className="rc-page">
         <div className="rc-h">
           <div className="t1">{dept} — Department Report</div>
-          <div className="t2">{periodLabelFor(period)} · Patient Safety Incidents Only</div>
+          <div className="t2">{periodLabelFor(period, year)} · Patient Safety Incidents Only</div>
         </div>
 
         <div className="rc-section">
@@ -2551,7 +2558,7 @@ function DeptRcaPageDetail({ dept, all, overdue, pending, onTime, late }: { dept
   )
 }
 
-function ActionDeptReport({ rows, dept, period }: { rows: Incident[]; dept: string; period: PeriodKey }) {
+function ActionDeptReport({ rows, dept, period, year }: { rows: Incident[]; dept: string; period: PeriodKey; year: number }) {
   // PSI ONLY incidents assigned to this dept (Action Dept)
   const allResp = rows.filter((r) => r.action_dept === dept && isPsi(r))
 
@@ -2572,7 +2579,7 @@ function ActionDeptReport({ rows, dept, period }: { rows: Incident[]; dept: stri
 
   // Monthly trend (by submission date)
   const monthAcc = new Map<string, number>()
-  for (const r of allResp) { const k = submissionMonthKey(r); if (k) monthAcc.set(k, (monthAcc.get(k) ?? 0) + 1) }
+  for (const r of allResp) { const k = reportMonthKey(r); if (k) monthAcc.set(k, (monthAcc.get(k) ?? 0) + 1) }
   const monthly = Array.from(monthAcc.entries()).sort(([a], [b]) => a.localeCompare(b))
 
   // Page 2 content
@@ -2586,7 +2593,7 @@ function ActionDeptReport({ rows, dept, period }: { rows: Incident[]; dept: stri
       <div className="rc-page">
         <div className="rc-h">
           <div className="t1">{dept} — Action Department Report</div>
-          <div className="t2">{periodLabelFor(period)}</div>
+          <div className="t2">{periodLabelFor(period, year)}</div>
         </div>
 
         <div className="rc-section">

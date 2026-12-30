@@ -105,12 +105,21 @@ export function monthLabel(key: string): string {
   if (!y || !m) return key
   return `${MONTH_LABEL[parseInt(m, 10) - 1]} ${y}`
 }
-export function submissionMonthKey(r: { date_reported: string | null; incident_month: string | null }): string | null {
-  // Month the incident was reported to RMCQ — falls back to incident_month.
-  // (This used to read submission_date, which at the time held the reported
-  // date; the two are now separate columns.)
+/**
+ * The month an incident belongs to for reporting purposes.
+ *
+ * HASA reports by the date the incident was REPORTED, not the date it
+ * occurred — an event on 30 Dec reported on 2 Jan counts as January. The
+ * workbook's "Incident Month" column already follows that rule, but reading
+ * date_reported directly makes the intent explicit and keeps the dashboard
+ * right even if that column is ever filled in differently.
+ */
+export function reportMonthKey(r: { date_reported: string | null; incident_month: string | null }): string | null {
   return monthKey(r.date_reported) ?? monthKey(r.incident_month)
 }
+
+/** @deprecated Same thing as reportMonthKey — kept so older call sites work. */
+export const submissionMonthKey = reportMonthKey
 
 export function isPrimaryDept(code: string | null): boolean {
   if (!code) return false
@@ -130,7 +139,7 @@ export function isPsi(r: Incident): boolean {
 export function applyFilters(rows: Incident[], f: IrFilters): Incident[] {
   return rows.filter((r) => {
     if (f.year !== 'all' && yearKey(r) !== f.year) return false
-    if (f.month !== 'all' && monthKey(r.incident_month) !== f.month) return false
+    if (f.month !== 'all' && reportMonthKey(r) !== f.month) return false
     if (f.dept !== 'all' && r.dept_code !== f.dept) return false
     if (f.careSetting !== 'all' && (r.care_setting ?? '').toUpperCase() !== f.careSetting) return false
     if (f.type !== 'all' && (r.incident_type ?? '').toUpperCase().replace(/\s+/g, '') !== f.type) return false
@@ -150,12 +159,13 @@ export function uniqueValues(rows: Incident[], key: keyof Incident): string[] {
 }
 
 /**
- * Calendar year of an incident. Taken from the incident month, falling back to
- * the reported date and then to the Incident ID (IR/YYYY/nnn), so a row with a
- * malformed date still lands in the right year rather than vanishing.
+ * Reporting year of an incident — the year it was reported, not the year it
+ * occurred. Falls back to the incident month and then to the Incident ID
+ * (IR/YYYY/nnn), so a row with a malformed date still lands in the right year
+ * rather than vanishing.
  */
 export function yearKey(r: Pick<Incident, 'incident_month' | 'date_reported' | 'incident_id'>): string | null {
-  const m = monthKey(r.incident_month) ?? monthKey(r.date_reported)
+  const m = reportMonthKey(r)
   if (m) return m.slice(0, 4)
   const id = /^[A-Z]+\/(\d{4})\//.exec((r.incident_id ?? '').trim().toUpperCase())
   return id ? id[1] : null
@@ -174,7 +184,7 @@ export function uniqueYears(rows: Incident[]): string[] {
 export function uniqueMonths(rows: Incident[]): { value: string; label: string }[] {
   const set = new Set<string>()
   for (const r of rows) {
-    const k = monthKey(r.incident_month)
+    const k = reportMonthKey(r)
     if (k) set.add(k)
   }
   return Array.from(set)
@@ -257,7 +267,7 @@ export function psiVsNonPsiByMonth(rows: Incident[]): {
 } {
   const acc = new Map<string, { psi: number; nonPsi: number }>()
   for (const r of rows) {
-    const k = monthKey(r.incident_month)
+    const k = reportMonthKey(r)
     if (!k) continue
     if (!acc.has(k)) acc.set(k, { psi: 0, nonPsi: 0 })
     const a = acc.get(k)!
@@ -316,7 +326,7 @@ export function categoryByMonth(rows: Incident[]): {
   const monthSet = new Set<string>()
   const catSet = new Set<string>()
   for (const r of rows) {
-    const k = monthKey(r.incident_month); if (k) monthSet.add(k)
+    const k = reportMonthKey(r); if (k) monthSet.add(k)
     const c = (r.category ?? '').trim(); if (c) catSet.add(c)
   }
   const months = Array.from(monthSet).sort()
@@ -325,7 +335,7 @@ export function categoryByMonth(rows: Incident[]): {
   const monthIdx = new Map(months.map((m, i) => [m, i]))
   const catIdx = new Map(categories.map((c, i) => [c, i]))
   for (const r of rows) {
-    const k = monthKey(r.incident_month); if (!k) continue
+    const k = reportMonthKey(r); if (!k) continue
     const c = (r.category ?? '').trim(); if (!c) continue
     matrix[catIdx.get(c)!][monthIdx.get(k)!]++
   }
@@ -400,14 +410,14 @@ export function reportingTrend(rows: Incident[], topN = 5): {
   const top = sortedTop(counts(psi, (r) => r.reporting_dept), topN).labels
   const monthSet = new Set<string>()
   for (const r of psi) {
-    const k = monthKey(r.incident_month); if (k) monthSet.add(k)
+    const k = reportMonthKey(r); if (k) monthSet.add(k)
   }
   const months = Array.from(monthSet).sort()
   const monthIdx = new Map(months.map((m, i) => [m, i]))
   const series = top.map((dept) => ({ dept, data: months.map(() => 0) }))
   const seriesIdx = new Map(top.map((d, i) => [d, i]))
   for (const r of psi) {
-    const k = monthKey(r.incident_month); if (!k) continue
+    const k = reportMonthKey(r); if (!k) continue
     const d = (r.reporting_dept ?? '').trim(); if (!seriesIdx.has(d)) continue
     series[seriesIdx.get(d)!].data[monthIdx.get(k)!]++
   }
@@ -448,65 +458,85 @@ export function isOverdue(dueIso: string | null, today = new Date()): boolean {
 }
 
 /* Period filtering for report card */
+
+/**
+ * The reporting year runs January to December.
+ *
+ * Incidents are counted by the date they were REPORTED, so nothing can be
+ * reported into a year before the one it belongs to. An earlier version
+ * started the year at December of the previous year; that month was always
+ * empty and has been removed.
+ */
 export type PeriodKey =
   | 'YTD'
-  | 'M-D' | 'M-1' | 'M-2' | 'M-3' | 'M-4'
-  | 'Q1' | 'Q2'
+  | 'M-1' | 'M-2' | 'M-3' | 'M-4' | 'M-5' | 'M-6'
+  | 'M-7' | 'M-8' | 'M-9' | 'M-10' | 'M-11' | 'M-12'
+  | 'Q1' | 'Q2' | 'Q3' | 'Q4'
   | 'H1' | 'H2'
   | '9M'
   | 'YEAR'
 
-export const PERIOD_OPTIONS: { group: string; options: { value: PeriodKey; label: string }[] }[] = [
-  { group: 'Year-to-Date', options: [{ value: 'YTD', label: 'Year-to-Date (All Months)' }] },
-  { group: 'Monthly', options: [
-    { value: 'M-D', label: 'December 2025' },
-    { value: 'M-1', label: 'January 2026' },
-    { value: 'M-2', label: 'February 2026' },
-    { value: 'M-3', label: 'March 2026' },
-    { value: 'M-4', label: 'April 2026' },
-  ]},
-  { group: 'Quarterly', options: [
-    { value: 'Q1', label: 'Q1 2026 (Jan–Mar)' },
-    { value: 'Q2', label: 'Q2 2026 (Apr–Jun)' },
-  ]},
-  { group: '6-Monthly', options: [
-    { value: 'H1', label: 'H1 2026 (Jan–Jun)' },
-    { value: 'H2', label: 'H2 2026 (Jul–Dec)' },
-  ]},
-  { group: '9-Monthly', options: [{ value: '9M', label: '9 Months 2026 (Jan–Sep)' }] },
-  { group: 'Yearly', options: [{ value: 'YEAR', label: 'Full Year 2026' }] },
+const MONTH_NAME = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
 ]
 
-export function periodLabel(k: PeriodKey): string {
-  for (const g of PERIOD_OPTIONS) {
+/** Period choices for a given reporting year. Labels carry the year. */
+export function periodOptions(year: number): { group: string; options: { value: PeriodKey; label: string }[] }[] {
+  return [
+    { group: 'Year-to-Date', options: [{ value: 'YTD', label: 'Year-to-Date (All Months)' }] },
+    { group: 'Monthly', options: MONTH_NAME.map((name, i) => ({
+      value: `M-${i + 1}` as PeriodKey,
+      label: `${name} ${year}`,
+    }))},
+    { group: 'Quarterly', options: [
+      { value: 'Q1', label: `Q1 ${year} (Jan–Mar)` },
+      { value: 'Q2', label: `Q2 ${year} (Apr–Jun)` },
+      { value: 'Q3', label: `Q3 ${year} (Jul–Sep)` },
+      { value: 'Q4', label: `Q4 ${year} (Oct–Dec)` },
+    ]},
+    { group: '6-Monthly', options: [
+      { value: 'H1', label: `H1 ${year} (Jan–Jun)` },
+      { value: 'H2', label: `H2 ${year} (Jul–Dec)` },
+    ]},
+    { group: '9-Monthly', options: [{ value: '9M', label: `9 Months ${year} (Jan–Sep)` }] },
+    { group: 'Yearly', options: [{ value: 'YEAR', label: `Full Year ${year}` }] },
+  ]
+}
+
+export function periodLabel(k: PeriodKey, year: number): string {
+  for (const g of periodOptions(year)) {
     const o = g.options.find((x) => x.value === k)
     if (o) return o.label
   }
   return k
 }
 
-export function periodMonthRange(k: PeriodKey, year = 2026): { from: string; to: string } {
-  const fmt = (m: number, y = year) => `${y}-${String(m).padStart(2, '0')}`
+export function periodMonthRange(k: PeriodKey, year: number): { from: string; to: string } {
+  const fmt = (m: number) => `${year}-${String(m).padStart(2, '0')}`
+  const m = /^M-(\d{1,2})$/.exec(k)
+  if (m) {
+    const n = Number(m[1])
+    return { from: fmt(n), to: fmt(n) }
+  }
   switch (k) {
-    case 'M-D': return { from: fmt(12, 2025), to: fmt(12, 2025) }
-    case 'M-1': return { from: fmt(1), to: fmt(1) }
-    case 'M-2': return { from: fmt(2), to: fmt(2) }
-    case 'M-3': return { from: fmt(3), to: fmt(3) }
-    case 'M-4': return { from: fmt(4), to: fmt(4) }
     case 'Q1': return { from: fmt(1), to: fmt(3) }
     case 'Q2': return { from: fmt(4), to: fmt(6) }
+    case 'Q3': return { from: fmt(7), to: fmt(9) }
+    case 'Q4': return { from: fmt(10), to: fmt(12) }
     case 'H1': return { from: fmt(1), to: fmt(6) }
     case 'H2': return { from: fmt(7), to: fmt(12) }
     case '9M': return { from: fmt(1), to: fmt(9) }
-    case 'YEAR': return { from: fmt(1), to: fmt(12) }
-    case 'YTD': default: return { from: fmt(12, 2025), to: fmt(12) }
+    case 'YEAR':
+    case 'YTD':
+    default: return { from: fmt(1), to: fmt(12) }
   }
 }
 
-export function filterByPeriod(rows: Incident[], k: PeriodKey): Incident[] {
-  const { from, to } = periodMonthRange(k)
+export function filterByPeriod(rows: Incident[], k: PeriodKey, year: number): Incident[] {
+  const { from, to } = periodMonthRange(k, year)
   return rows.filter((r) => {
-    const m = monthKey(r.incident_month)
+    const m = reportMonthKey(r)
     if (!m) return false
     return m >= from && m <= to
   })
