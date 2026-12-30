@@ -274,9 +274,9 @@ export default function IrPage() {
               onClick={() => setSidebarOpen((v) => !v)}
             >☰</button>
             <div>
-              <div className="tb-title">
-                Patient Safety Incident Reporting{filters.year !== 'all' ? ` ${filters.year}` : ''}
-              </div>
+              {/* No year in the title — the subtitle below already shows the
+                  active period, and a year here would need editing each year. */}
+              <div className="tb-title">Patient Safety Incident Reporting</div>
               <div className="tb-meta">Hospital Al-Sultan Abdullah UiTM · {meta}</div>
             </div>
           </div>
