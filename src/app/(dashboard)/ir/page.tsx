@@ -1157,6 +1157,7 @@ function TurnaroundPanels({ rows, kind }: { rows: Incident[]; kind: 'RCA' | 'II'
   const stats = useMemo(() => turnaroundStats(rows, kind), [rows, kind])
   const outstanding = useMemo(() => outstandingCases(rows, kind), [rows, kind])
   const label = kind === 'RCA' ? 'RCA' : 'Internal Investigation'
+  const word = kind === 'RCA' ? 'RCA' : 'investigation'
 
   const buckets = useMemo(() => {
     const b = { b1: 0, b2: 0, b3: 0, b4: 0 }
@@ -1171,60 +1172,124 @@ function TurnaroundPanels({ rows, kind }: { rows: Incident[]; kind: 'RCA' | 'II'
     return b
   }, [outstanding])
 
+  const submitted = stats.onTime + stats.late
+  const waiting = stats.overdue + stats.pending
   const noDates = stats.takenN === 0 && stats.overdueMedian == null
 
   return (
     <>
+      {/* One line that says what the two panels below are splitting up, because
+          they describe different sets of cases and that was easy to misread. */}
+      <div className="ac" style={{ fontSize: 12, lineHeight: 1.7 }}>
+        <strong>{stats.total}</strong> {word}{stats.total === 1 ? '' : 's'} required this period:{' '}
+        <strong style={{ color: '#2E7D52' }}>{stats.onTime}</strong> finished on time ·{' '}
+        <strong style={{ color: '#B07000' }}>{stats.late}</strong> finished late ·{' '}
+        <strong style={{ color: '#B23A48' }}>{stats.overdue}</strong> past the deadline and still not handed in ·{' '}
+        <strong>{stats.pending}</strong> not handed in but still have time.
+        <div style={{ color: 'var(--muted)', marginTop: 4 }}>
+          The first panel below looks only at the {submitted} already handed in. The second looks
+          only at the {waiting} still outstanding.
+        </div>
+      </div>
+
       <Panel
         title={`⏱ ${label} — Time Taken`}
-        subtitle="Measured from the date the incident was reported to the date the report was submitted."
+        subtitle={`Only the ${submitted} report${submitted === 1 ? '' : 's'} already handed in. Counted from the day the incident was reported to the day the report arrived.`}
       >
         {noDates ? (
           <div style={{ color: 'var(--muted)', fontSize: 12 }}>
-            No dates available yet. Re-upload the workbook so the Submission Date column is imported.
+            No submission dates yet. Re-upload the workbook so the Submission Date column is imported.
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
-            <StatBox label="Allowed (median)" value={days(stats.allowedMedian)} />
-            <StatBox label="Taken (median)" value={days(stats.takenMedian)} sub={`${stats.takenN} submitted`} />
-            <StatBox label="Taken (longest)" value={days(stats.takenMax)} />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
+            <StatBox
+              label="Allowed (median)"
+              value={days(stats.allowedMedian)}
+              sub="typical time given to finish"
+            />
+            <StatBox
+              label="Taken (median)"
+              value={days(stats.takenMedian)}
+              sub={
+                stats.takenMedian != null && stats.allowedMedian != null
+                  ? stats.takenMedian > stats.allowedMedian
+                    ? `${days(stats.takenMedian - stats.allowedMedian)} more than allowed`
+                    : 'within the time given'
+                  : 'typical case'
+              }
+              tone={
+                stats.takenMedian != null && stats.allowedMedian != null && stats.takenMedian > stats.allowedMedian
+                  ? '#B23A48' : '#2E7D52'
+              }
+            />
+            <StatBox label="Taken (longest)" value={days(stats.takenMax)} sub="slowest case, start to finish" />
             <StatBox
               label="On-time rate"
               value={stats.onTimeRate == null ? '—' : `${stats.onTimeRate}%`}
-              sub="of submitted reports"
+              sub={`${stats.onTime} of the ${submitted} handed in`}
               tone={stats.onTimeRate == null ? undefined : stats.onTimeRate >= 75 ? '#2E7D52' : stats.onTimeRate >= 50 ? '#B07000' : '#B23A48'}
             />
-            <StatBox label="Late by (median)" value={days(stats.lateMedian)} sub={`${stats.lateN} late`} tone="#B23A48" />
-            <StatBox label="Late by (worst)" value={days(stats.lateMax)} tone="#B23A48" />
+            <StatBox
+              label="Late by (median)"
+              value={days(stats.lateMedian)}
+              sub={`typical delay among the ${stats.lateN} late`}
+              tone="#B23A48"
+            />
+            <StatBox label="Late by (worst)" value={days(stats.lateMax)} sub="worst case, after the deadline" tone="#B23A48" />
           </div>
         )}
       </Panel>
 
       <Panel
         title={`⏳ ${label} — Outstanding Countdown`}
-        subtitle="Cases not yet submitted, longest running first. Negative figures are still within the deadline."
+        subtitle={`Only the ${waiting} case${waiting === 1 ? '' : 's'} not handed in yet, counted up to today.`}
       >
         {outstanding.length === 0 ? (
-          <div style={{ color: 'var(--muted)', fontSize: 12 }}>Nothing outstanding.</div>
+          <div style={{ color: 'var(--muted)', fontSize: 12 }}>Nothing outstanding. Everything has been handed in.</div>
         ) : (
           <>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8, marginBottom: 10 }}>
-              <StatBox label="Overdue now" value={String(stats.overdue)} tone="#B23A48" />
-              <StatBox label="Overdue (median)" value={days(stats.overdueMedian)} tone="#B23A48" />
-              <StatBox label="Overdue (worst)" value={days(stats.overdueMax)} tone="#B23A48" />
-              <StatBox label="Still within deadline" value={String(stats.pending)} tone="#B07000" />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, marginBottom: 12 }}>
+              <StatBox
+                label="Overdue now"
+                value={String(stats.overdue)}
+                sub="past deadline, still not handed in"
+                tone="#B23A48"
+              />
+              <StatBox
+                label="Overdue (median)"
+                value={days(stats.overdueMedian)}
+                sub="typical wait past the deadline"
+                tone="#B23A48"
+              />
+              <StatBox
+                label="Overdue (worst)"
+                value={days(stats.overdueMax)}
+                sub="longest wait past the deadline"
+                tone="#B23A48"
+              />
+              <StatBox
+                label="Still within deadline"
+                value={String(stats.pending)}
+                sub="not handed in, but not late yet"
+                tone="#B07000"
+              />
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8, marginBottom: 12 }}>
+
+            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)', marginBottom: 6 }}>
+              How long the {stats.overdue} overdue case{stats.overdue === 1 ? ' has' : 's have'} been waiting
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8, marginBottom: 12 }}>
               <StatBox label="1–30 days" value={String(buckets.b1)} />
               <StatBox label="31–90 days" value={String(buckets.b2)} />
-              <StatBox label="91–180 days" value={String(buckets.b3)} />
+              <StatBox label="91–180 days" value={String(buckets.b3)} tone="#B07000" />
               <StatBox label="Over 180 days" value={String(buckets.b4)} tone="#B23A48" />
             </div>
+
             <div className="tw">
               <table>
                 <thead>
                   <tr>
-                    <th>Incident ID</th><th>Dept</th><th>Reported</th><th>Due</th>
+                    <th>Incident ID</th><th>Dept</th><th>Reported on</th><th>Due on</th>
                     <th style={{ textAlign: 'right' }}>Overdue</th><th>Status</th>
                   </tr>
                 </thead>
@@ -1236,7 +1301,9 @@ function TurnaroundPanels({ rows, kind }: { rows: Incident[]; kind: 'RCA' | 'II'
                       <td>{row.date_reported ?? '—'}</td>
                       <td>{row.action_due_date ?? '—'}</td>
                       <td style={{ textAlign: 'right', fontWeight: 700, color: t.daysOverdue ? '#B23A48' : '#B07000' }}>
-                        {t.daysOverdue != null ? days(t.daysOverdue) : `${days(t.daysRemaining)} left`}
+                        {t.daysOverdue != null
+                          ? `${days(t.daysOverdue)} late`
+                          : `${days(t.daysRemaining)} to go`}
                       </td>
                       <td><StatusBadge kind={kind === 'RCA' ? 'rca' : 'ii'} status={t.state} /></td>
                     </tr>
@@ -1246,7 +1313,7 @@ function TurnaroundPanels({ rows, kind }: { rows: Incident[]; kind: 'RCA' | 'II'
             </div>
             {outstanding.length > 40 && (
               <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
-                Showing the 40 longest running of {outstanding.length}.
+                Showing the 40 that have waited longest, out of {outstanding.length}.
               </div>
             )}
           </>
@@ -1337,7 +1404,7 @@ function YearCompareTab({ rows }: { rows: Incident[] }) {
             </thead>
             <tbody>
               <Row label="Incidents reported" pick={(y) => y.total.toLocaleString()} />
-              <Row label="Near miss" pick={(y) => `${y.nearMiss} (${pct(y.nearMiss, y.total)})`} hint="A higher share suggests a more open reporting culture" />
+              <Row label="Near miss" pick={(y) => `${y.nearMiss} (${pct(y.nearMiss, y.total)})`} hint="Caught before reaching the patient. A higher share suggests staff report more freely" />
               <Row label="Severe outcome" pick={(y) => `${y.severe} (${pct(y.severe, y.total)})`} hint="Death or severe harm" />
               <Row label="Sentinel events" pick={(y) => y.sentinel} />
               <Row label="Cases closed" pick={(y) => `${y.closed} (${pct(y.closed, y.total)})`} />
@@ -1356,10 +1423,10 @@ function YearCompareTab({ rows }: { rows: Incident[] }) {
               <Row label="Cases requiring II" pick={(y) => y.ii.total} />
               <Row label="Submitted on time" pick={(y) => y.ii.onTime} />
               <Row label="Submitted late" pick={(y) => y.ii.late} />
-              <Row label="Still outstanding" pick={(y) => y.ii.overdue + y.ii.pending} />
-              <Row label="On-time rate" pick={(y) => (y.ii.onTimeRate == null ? '—' : `${y.ii.onTimeRate}%`)} hint="Of reports actually submitted" />
-              <Row label="Days taken (median)" pick={(y) => days(y.ii.takenMedian)} />
-              <Row label="Days late (median)" pick={(y) => days(y.ii.lateMedian)} />
+              <Row label="Still outstanding" pick={(y) => y.ii.overdue + y.ii.pending} hint="Not submitted, as at today" />
+              <Row label="On-time rate" pick={(y) => (y.ii.onTimeRate == null ? '—' : `${y.ii.onTimeRate}%`)} hint="Share of those handed in" />
+              <Row label="Days taken (median)" pick={(y) => days(y.ii.takenMedian)} hint="Typical case, start to finish" />
+              <Row label="Days late (median)" pick={(y) => days(y.ii.lateMedian)} hint="Among those handed in late" />
             </tbody>
           </table>
         </div>
@@ -1375,17 +1442,17 @@ function YearCompareTab({ rows }: { rows: Incident[] }) {
               <Row label="Cases requiring RCA" pick={(y) => y.rca.total} />
               <Row label="Submitted on time" pick={(y) => y.rca.onTime} />
               <Row label="Submitted late" pick={(y) => y.rca.late} />
-              <Row label="Still outstanding" pick={(y) => y.rca.overdue + y.rca.pending} />
-              <Row label="On-time rate" pick={(y) => (y.rca.onTimeRate == null ? '—' : `${y.rca.onTimeRate}%`)} hint="Of reports actually submitted" />
-              <Row label="Days taken (median)" pick={(y) => days(y.rca.takenMedian)} />
+              <Row label="Still outstanding" pick={(y) => y.rca.overdue + y.rca.pending} hint="Not submitted, as at today" />
+              <Row label="On-time rate" pick={(y) => (y.rca.onTimeRate == null ? '—' : `${y.rca.onTimeRate}%`)} hint="Share of those handed in" />
+              <Row label="Days taken (median)" pick={(y) => days(y.rca.takenMedian)} hint="Typical case, start to finish" />
             </tbody>
           </table>
         </div>
       </Panel>
 
       <div className="ac" style={{ fontSize: 11 }}>
-        Outstanding counts and overdue figures are as at today, so a current year will
-        always look worse than a completed one — cases still have time to run.
+        Counts of cases never handed in are taken as at today, so the current year will
+        always look worse than a finished one — those cases still have time to run.
       </div>
     </>
   )
