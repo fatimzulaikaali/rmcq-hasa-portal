@@ -1157,7 +1157,6 @@ function TurnaroundPanels({ rows, kind }: { rows: Incident[]; kind: 'RCA' | 'II'
   const stats = useMemo(() => turnaroundStats(rows, kind), [rows, kind])
   const outstanding = useMemo(() => outstandingCases(rows, kind), [rows, kind])
   const label = kind === 'RCA' ? 'RCA' : 'Internal Investigation'
-  const word = kind === 'RCA' ? 'RCA' : 'investigation'
 
   const buckets = useMemo(() => {
     const b = { b1: 0, b2: 0, b3: 0, b4: 0 }
@@ -1178,20 +1177,6 @@ function TurnaroundPanels({ rows, kind }: { rows: Incident[]; kind: 'RCA' | 'II'
 
   return (
     <>
-      {/* One line that says what the two panels below are splitting up, because
-          they describe different sets of cases and that was easy to misread. */}
-      <div className="ac" style={{ fontSize: 12, lineHeight: 1.7 }}>
-        <strong>{stats.total}</strong> {word}{stats.total === 1 ? '' : 's'} required this period:{' '}
-        <strong style={{ color: '#2E7D52' }}>{stats.onTime}</strong> finished on time ·{' '}
-        <strong style={{ color: '#B07000' }}>{stats.late}</strong> finished late ·{' '}
-        <strong style={{ color: '#B23A48' }}>{stats.overdue}</strong> past the deadline and still not handed in ·{' '}
-        <strong>{stats.pending}</strong> not handed in but still have time.
-        <div style={{ color: 'var(--muted)', marginTop: 4 }}>
-          The first panel below looks only at the {submitted} already handed in. The second looks
-          only at the {waiting} still outstanding.
-        </div>
-      </div>
-
       <Panel
         title={`⏱ ${label} — Time Taken`}
         subtitle={`Only the ${submitted} report${submitted === 1 ? '' : 's'} already handed in. Counted from the day the incident was reported to the day the report arrived.`}
